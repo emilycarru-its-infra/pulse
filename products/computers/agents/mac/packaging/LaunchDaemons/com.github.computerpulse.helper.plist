@@ -5,7 +5,16 @@
     <key>Label</key>
     <string>com.github.computerpulse.helper</string>
     <key>BundleProgram</key>
-    <string>Contents/MacOS/ManagedPresenceBeaconHelper</string>
+    <string>Contents/MacOS/managedpresencebeacon</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>managedpresencebeacon</string>
+        <string>--helper</string>
+    </array>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.github.computerpulse</string>
+    </array>
     <key>MachServices</key>
     <dict>
         <key>com.github.computerpulse.helper</key>

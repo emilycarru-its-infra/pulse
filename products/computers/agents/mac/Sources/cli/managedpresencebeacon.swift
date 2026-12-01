@@ -7,10 +7,9 @@ import PulseAgentCore
 ///   managedpresencebeacon status    what the agent sees right now
 ///   managedpresencebeacon send      send one heartbeat now
 ///   managedpresencebeacon --version
-@main
-struct ManagedPresenceBeaconCLI {
-    static func main() async {
-        var args = Array(CommandLine.arguments.dropFirst())
+package enum ManagedPresenceBeaconCLI {
+    package static func run(arguments: [String]) async {
+        var args = arguments
         let verbose = args.contains("--verbose")
         args.removeAll { $0 == "--verbose" }
         let log = PulseLog.shared

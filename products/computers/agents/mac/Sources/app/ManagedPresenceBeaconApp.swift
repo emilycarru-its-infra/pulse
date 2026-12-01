@@ -4,7 +4,9 @@
 
 import AppKit
 import SwiftUI
+import PulseAgentCLI
 import PulseAgentCore
+import PulseAgentHelper
 
 enum ContentTab: String, CaseIterable, Identifiable {
     case prefs = "Prefs", run = "Run", logs = "Logs"
@@ -34,6 +36,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+struct ManagedPresenceBeaconEntry {
+    @MainActor
+    static func main() async {
+        let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
+        switch arguments.first {
+        case nil:
+            // Finder launches the bundle executable. The legacy PATH aliases
+            // have always printed usage when invoked without arguments.
+            if CommandLine.arguments[0].hasSuffix(".app/Contents/MacOS/\(PulseConstants.cliName)") {
+                ManagedPresenceBeaconApp.main()
+            } else {
+                await ManagedPresenceBeaconCLI.run(arguments: [])
+            }
+        case "--helper":
+            guard geteuid() == 0 else {
+                FileHandle.standardError.write(Data("Helper mode requires root.\n".utf8))
+                exit(EXIT_FAILURE)
+            }
+            HelperDaemon.run()
+        default:
+            await ManagedPresenceBeaconCLI.run(arguments: arguments)
+        }
+    }
+}
+
 struct ManagedPresenceBeaconApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()

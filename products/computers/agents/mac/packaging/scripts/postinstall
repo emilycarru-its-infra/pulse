@@ -5,13 +5,16 @@
 # PULSE_TEST_ROOT runs this against a scratch directory: every path is prefixed with
 # it and launchd is left alone. The installer never sets it.
 
+set -e
+
 ROOT="${PULSE_TEST_ROOT:-}"
 APP="${ROOT}/Applications/Utilities/Managed Presence Beacon.app"
 CLI="${APP}/Contents/MacOS/managedpresencebeacon"
+PROGRAM="${CLI#${ROOT}}"
 DATA="${ROOT}/Library/Managed Presence"
-AGENT_PLIST="${ROOT}/Library/LaunchDaemons/com.github.computerpulse.plist"
-HELPER_SRC="${APP}/Contents/Library/LaunchDaemons/com.github.computerpulse.helper.plist"
-HELPER_PLIST="${ROOT}/Library/LaunchDaemons/com.github.computerpulse.helper.plist"
+LAUNCH_DAEMONS="${ROOT}/Library/LaunchDaemons"
+AGENT_LABEL=com.github.computerpulse
+HELPER_LABEL=com.github.computerpulse.helper
 
 log() { echo "managedpresencebeacon postinstall: $1"; }
 launchctl_run() {
@@ -20,10 +23,37 @@ launchctl_run() {
 }
 
 
-# bootout returns before a terminating job necessarily disappears. Wait for removal
-# before bootstrapping, then tolerate transient launchd registration failures.
+# Prepare both system plists from the definitions in the app bundle before
+# unloading either job.
+stage_job() {
+    local label="$1" role="$2"
+    local source="${APP}/Contents/Library/LaunchDaemons/${label}.plist"
+    local staged="${STAGING}/${label}.plist"
+    if [[ ! -f "${source}" ||
+          "$(/usr/libexec/PlistBuddy -c 'Print :Label' "${source}")" != "${label}" ||
+          "$(/usr/libexec/PlistBuddy -c 'Print :BundleProgram' "${source}")" != Contents/MacOS/managedpresencebeacon ||
+          "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' "${source}")" != "${role}" ]]; then
+        log "ERROR: Missing or invalid bundled job definition: ${source}"
+        return 1
+    fi
+    cp "${source}" "${staged}"
+    /usr/libexec/PlistBuddy -c 'Delete :BundleProgram' "${staged}"
+    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 ${PROGRAM}" "${staged}"
+    /usr/bin/plutil -lint "${staged}" >/dev/null
+    chmod 644 "${staged}"
+    chown root:wheel "${staged}" 2>/dev/null || [[ -n "${ROOT}" ]]
+}
+
+job_uses_bundle() {
+    local loaded="$1" role="$2"
+    [[ "${loaded}" == *$'\t'"program = ${PROGRAM}"$'\n'* &&
+       "${loaded}" == *$'\targuments = {\n\t\t'"${PROGRAM}"$'\n\t\t'"${role}"$'\n\t}'* ]]
+}
+
+# Wait for the old job to unload before registering its replacement.
 reload_job() {
-    local label="$1" plist="$2" attempt
+    local label="$1" role="$2" attempt loaded
+    local plist="${LAUNCH_DAEMONS}/${label}.plist"
     if [[ -n "${ROOT}" ]]; then
         log "(test root) skipped: reload ${label}"
         return 0
@@ -33,22 +63,22 @@ reload_job() {
         if ! launchctl_run print "system/${label}" >/dev/null 2>&1; then
             break
         fi
-        /bin/sleep 1
+        if (( attempt < 15 )); then /bin/sleep 1; fi
     done
     if launchctl_run print "system/${label}" >/dev/null 2>&1; then
         log "ERROR: ${label} did not finish unloading"
         return 1
     fi
     for attempt in {1..15}; do
-        if launchctl_run bootstrap system "${plist}"; then
-            if launchctl_run print "system/${label}" >/dev/null 2>&1; then
-                log "loaded ${label}"
-                return 0
-            fi
+        launchctl_run bootstrap system "${plist}" || true
+        loaded=$(launchctl_run print "system/${label}" 2>/dev/null || true)
+        if job_uses_bundle "${loaded}" "${role}"; then
+            log "Loaded ${label} from the app executable"
+            return 0
         fi
-        /bin/sleep 1
+        if (( attempt < 15 )); then /bin/sleep 1; fi
     done
-    log "ERROR: ${label} was not loaded after bounded retries"
+    log "ERROR: ${label} did not load the app executable in role ${role}"
     return 1
 }
 
@@ -61,29 +91,18 @@ if [[ ! -x "${CLI}" ]]; then
     log "ERROR: ${CLI} is missing"
     exit 1
 fi
-# The CLI lives in the app bundle; like the other management tools it is linked from
-# /usr/local/<tool> and onto PATH from /usr/local/bin.
-mkdir -p "${ROOT}/usr/local/computerpulse" "${ROOT}/usr/local/bin"
-ln -sf "${CLI#${ROOT}}" "${ROOT}/usr/local/computerpulse/managedpresencebeacon"
-ln -sf "${CLI#${ROOT}}" "${ROOT}/usr/local/bin/managedpresencebeacon"
+mkdir -p "${ROOT}/usr/local/computerpulse" "${ROOT}/usr/local/bin" "${LAUNCH_DAEMONS}"
+ln -sf "${PROGRAM}" "${ROOT}/usr/local/computerpulse/managedpresencebeacon"
+ln -sf "${PROGRAM}" "${ROOT}/usr/local/bin/managedpresencebeacon"
 
-chmod 644 "${AGENT_PLIST}"
-chown root:wheel "${AGENT_PLIST}" 2>/dev/null || [[ -n "${ROOT}" ]]
-# launchctl load is a no-op for a label already loaded, so boot out first; the
-# agent's SIGTERM handler reports the seat off and the new one reports it back.
-reload_job com.github.computerpulse "${AGENT_PLIST}" || exit 1
-
-# The helper's plist ships inside the app for SMAppService; launchd needs a plain
-# copy with ProgramArguments.
-if [[ -f "${HELPER_SRC}" ]]; then
-    cp "${HELPER_SRC}" "${HELPER_PLIST}"
-    /usr/libexec/PlistBuddy -c "Delete :BundleProgram" "${HELPER_PLIST}" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Add :ProgramArguments array" "${HELPER_PLIST}"
-    /usr/libexec/PlistBuddy -c "Add :ProgramArguments:0 string ${APP#${ROOT}}/Contents/MacOS/ManagedPresenceBeaconHelper" "${HELPER_PLIST}"
-    chmod 644 "${HELPER_PLIST}"
-    chown root:wheel "${HELPER_PLIST}" 2>/dev/null || [[ -n "${ROOT}" ]]
-    reload_job com.github.computerpulse.helper "${HELPER_PLIST}" || exit 1
-fi
+STAGING=$(mktemp -d "${LAUNCH_DAEMONS}/.managedpresencebeacon.XXXXXX")
+trap 'rm -rf "${STAGING}"' EXIT
+stage_job "${HELPER_LABEL}" --helper
+stage_job "${AGENT_LABEL}" run
+mv -f "${STAGING}/${HELPER_LABEL}.plist" "${LAUNCH_DAEMONS}/${HELPER_LABEL}.plist"
+mv -f "${STAGING}/${AGENT_LABEL}.plist" "${LAUNCH_DAEMONS}/${AGENT_LABEL}.plist"
+reload_job "${HELPER_LABEL}" --helper || exit 1
+# The old agent reports the seat off on SIGTERM and the new one reports it back.
+reload_job "${AGENT_LABEL}" run || exit 1
 
 log "installed $("${CLI}" --version 2>/dev/null)"
-exit 0
