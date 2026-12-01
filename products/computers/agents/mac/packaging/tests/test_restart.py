@@ -9,17 +9,20 @@ SCRIPT = pathlib.Path(__file__).parents[1] / "scripts" / "postinstall"
 
 @unittest.skipUnless(shutil.which("zsh"), "zsh is required")
 class RestartTests(unittest.TestCase):
-    def run_restart(self, *, delayed=0, failures=0, stuck=False, invisible=False):
+    def run_restart(self, *, delayed=0, failures=0, stuck=False, invisible=False, extra_argument=False):
         source = SCRIPT.read_text()
-        function = source[source.index("reload_job() {"):source.index("\n# The agent runs as root")]
+        function = source[source.index("job_uses_bundle() {"):source.index("\n# The agent runs as root")]
         function = function.replace("/bin/sleep 1", ":")
         harness = f'''
 ROOT=""
+PROGRAM="/Applications/Utilities/Managed Presence Beacon.app/Contents/MacOS/managedpresencebeacon"
+LAUNCH_DAEMONS="/Library/LaunchDaemons"
 loaded=1
 remaining={delayed}
 failures={failures}
 stuck={int(stuck)}
 invisible={int(invisible)}
+extra_argument={int(extra_argument)}
 boots=0
 log() {{ print -r -- "$1"; }}
 launchctl_run() {{
@@ -31,8 +34,10 @@ launchctl_run() {{
                 if (( remaining > 0 )); then (( remaining-- )); return 0; fi
                 loaded=0
             fi
-            (( loaded && !invisible ))
-            return $?
+            if (( !loaded || invisible )); then return 1; fi
+            printf '\\tprogram = %s\\n\\targuments = {{\\n\\t\\t%s\\n\\t\\trun\\n' "$PROGRAM" "$PROGRAM"
+            if (( extra_argument )); then printf '\\t\\t--stale\\n'; fi
+            printf '\\t}}\\n'
             ;;
         bootstrap)
             (( boots++ ))
@@ -44,7 +49,7 @@ launchctl_run() {{
     return 9
 }}
 {function}
-reload_job example.beacon /example.plist
+reload_job example.beacon run
 result=$?
 print -r -- "RESULT=$result BOOTS=$boots"
 '''
@@ -68,6 +73,9 @@ print -r -- "RESULT=$result BOOTS=$boots"
 
     def test_bootstrap_success_without_registered_job_is_not_success(self):
         self.assertIn("RESULT=1 BOOTS=15", self.run_restart(invisible=True))
+
+    def test_bootstrap_success_with_stale_arguments_is_not_success(self):
+        self.assertIn("RESULT=1 BOOTS=15", self.run_restart(extra_argument=True))
 
 
 if __name__ == "__main__":

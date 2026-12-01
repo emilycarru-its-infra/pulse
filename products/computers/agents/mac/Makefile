@@ -1,4 +1,4 @@
-# Managed Presence Beacon: build the app bundle (agent, app and helper) and its pkg.
+# Managed Presence Beacon: build the app bundle and its installer package.
 #
 #   make              unsigned app bundle in build/root
 #   make pkg          unsigned pkg in build/
@@ -19,7 +19,7 @@ BUILD_NUMBER := $(shell echo $(VERSION) | sed 's/.*\.//')
 BUILD_DIR = build
 ROOT = $(BUILD_DIR)/root
 APP = $(ROOT)/Applications/Utilities/Managed Presence Beacon.app
-SWIFT_OUT = $(shell swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null)
+SWIFT_OUT = $(shell swift build -c release --arch arm64 --show-bin-path 2>/dev/null)
 # Record the SDK the binaries are linked against. SwiftPM writes the deployment target as
 # the SDK version, and AppKit then keeps the pre-macOS 26 window chrome (a title bar and a
 # small tab strip) instead of the toolbar tabs the other Managed apps show.
@@ -31,18 +31,18 @@ ACTOOL_OUT = $(BUILD_DIR)/actool
 PKG_ID = com.github.computerpulse
 PKG = $(BUILD_DIR)/ComputerPulse-$(VERSION).pkg
 
-.PHONY: all swift app sign pkg notarize test clean
+.PHONY: all swift app verify-payload sign pkg notarize test clean
 
 all: app
 
 test:
-	swift test
+	swift test --arch arm64
 
 swift:
 	@mkdir -p $(BUILD_DIR)
 	@cp Sources/core/BuildVersion.swift $(BUILD_DIR)/BuildVersion.swift.orig
 	@sed -i '' 's/value = ".*"/value = "$(VERSION)"/' Sources/core/BuildVersion.swift
-	swift build -c release --arch arm64 --arch x86_64; status=$$?; \
+	swift build -c release --arch arm64; status=$$?; \
 		cp $(BUILD_DIR)/BuildVersion.swift.orig Sources/core/BuildVersion.swift; exit $$status
 
 $(ACTOOL_OUT)/Assets.car: $(ICON_DIR)/icon.json
@@ -53,11 +53,10 @@ $(ACTOOL_OUT)/Assets.car: $(ICON_DIR)/icon.json
 
 app: swift $(ACTOOL_OUT)/Assets.car
 	@rm -rf "$(APP)"
-	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(APP)/Contents/Library/LaunchDaemons" \
-		$(ROOT)/Library/LaunchDaemons
-	cp $(SWIFT_OUT)/ManagedPresenceBeaconApp "$(APP)/Contents/MacOS/ComputerPulseGUI"
-	cp $(SWIFT_OUT)/managedpresencebeacon "$(APP)/Contents/MacOS/managedpresencebeacon"
-	cp $(SWIFT_OUT)/ManagedPresenceBeaconHelper "$(APP)/Contents/MacOS/ManagedPresenceBeaconHelper"
+	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(APP)/Contents/Library/LaunchDaemons"
+	@rm -f $(ROOT)/Library/LaunchDaemons/com.github.computerpulse.plist \
+		$(ROOT)/Library/LaunchDaemons/com.github.computerpulse.helper.plist
+	cp "$(SWIFT_OUT)/managedpresencebeacon" "$(APP)/Contents/MacOS/managedpresencebeacon"
 	@for bin in "$(APP)/Contents/MacOS/"*; do \
 		vtool -set-build-version macos $(DEPLOYMENT_TARGET) $(SDK_VERSION) -replace -output "$$bin.stamped" "$$bin" && \
 		mv "$$bin.stamped" "$$bin" && chmod 755 "$$bin" && codesign --force --sign - "$$bin" 2>/dev/null; \
@@ -65,22 +64,34 @@ app: swift $(ACTOOL_OUT)/Assets.car
 	sed -e 's/{{MARKETING_VERSION}}/$(MARKETING_VERSION)/g' -e 's/{{BUILD_NUMBER}}/$(BUILD_NUMBER)/g' \
 		packaging/resources/Info.plist.template > "$(APP)/Contents/Info.plist"
 	cp $(ACTOOL_OUT)/Assets.car $(ACTOOL_OUT)/$(ICON_NAME).icns "$(APP)/Contents/Resources/"
-	cp packaging/LaunchDaemons/com.github.computerpulse.helper.plist "$(APP)/Contents/Library/LaunchDaemons/"
-	cp packaging/LaunchDaemons/com.github.computerpulse.plist $(ROOT)/Library/LaunchDaemons/
+	cp packaging/LaunchDaemons/com.github.computerpulse*.plist "$(APP)/Contents/Library/LaunchDaemons/"
 	@echo "Built $(APP) $(VERSION)"
 
-# Inside out: each binary with its own identifier, then the bundle.
-sign:
+verify-payload:
+	@set -e; set -- "$(APP)/Contents/MacOS/"*; \
+		expected="$(APP)/Contents/MacOS/managedpresencebeacon"; \
+		test "$$#" -eq 1 && test "$$1" = "$$expected" && test -x "$$expected" && test ! -L "$$expected" || \
+			{ echo "Expected one executable in Managed Presence Beacon.app" >&2; exit 1; }; \
+		test "$$(/usr/bin/lipo -archs "$$expected")" = arm64; \
+		test "$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$(APP)/Contents/Info.plist")" = managedpresencebeacon; \
+		for label in com.github.computerpulse com.github.computerpulse.helper; do \
+			plist="$(APP)/Contents/Library/LaunchDaemons/$$label.plist"; \
+			case "$$label" in *.helper) role=--helper ;; *) role=run ;; esac; \
+			test "$$(/usr/libexec/PlistBuddy -c 'Print :Label' "$$plist")" = "$$label"; \
+			test "$$(/usr/libexec/PlistBuddy -c 'Print :BundleProgram' "$$plist")" = Contents/MacOS/managedpresencebeacon; \
+			test "$$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$$plist")" = managedpresencebeacon; \
+			test "$$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' "$$plist")" = "$$role"; \
+		done
+
+# Signing the app seals the executable used by all three roles.
+sign: verify-payload
 	@test -n "$(SIGNING_IDENTITY_APP)" || { echo "Set SIGNING_IDENTITY_APP"; exit 1; }
-	codesign --force --options runtime --timestamp --sign "$(SIGNING_IDENTITY_APP)" \
-		--identifier com.github.computerpulse.cli "$(APP)/Contents/MacOS/managedpresencebeacon"
-	codesign --force --options runtime --timestamp --sign "$(SIGNING_IDENTITY_APP)" \
-		--identifier com.github.computerpulse.helper "$(APP)/Contents/MacOS/ManagedPresenceBeaconHelper"
 	codesign --force --options runtime --timestamp --sign "$(SIGNING_IDENTITY_APP)" "$(APP)"
 
-pkg:
+pkg: verify-payload
 	pkgbuild --analyze --root $(ROOT) $(BUILD_DIR)/component.plist
-	/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" $(BUILD_DIR)/component.plist
+	/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" $(BUILD_DIR)/component.plist 2>/dev/null || \
+		/usr/libexec/PlistBuddy -c "Add :0:BundleIsRelocatable bool false" $(BUILD_DIR)/component.plist
 	/usr/libexec/PlistBuddy -c "Set :0:BundleIsVersionChecked false" $(BUILD_DIR)/component.plist
 	pkgbuild --root $(ROOT) --component-plist $(BUILD_DIR)/component.plist --identifier $(PKG_ID) \
 		--version $(VERSION) --scripts packaging/scripts $(PKG)
