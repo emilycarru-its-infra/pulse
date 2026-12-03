@@ -61,12 +61,12 @@ def live_app(tmp_path, monkeypatch):
     monkeypatch.delenv("PULSE_STORAGE_ACCOUNT", raising=False)
     monkeypatch.setattr(auth, "_jwks", lambda tenant: _Keys())
     for cached in (function_app.service, function_app.catalog, function_app.matcher, function_app.store,
-                   function_app.alert_store, function_app.alert_policy):
-        cached.cache_clear()
+                   function_app.alert_store, function_app.alert_policy, function_app.relay):
+        getattr(cached, "cache_clear", lambda: None)()
     yield
     for cached in (function_app.service, function_app.catalog, function_app.matcher, function_app.store,
-                   function_app.alert_store, function_app.alert_policy):
-        cached.cache_clear()
+                   function_app.alert_store, function_app.alert_policy, function_app.relay):
+        getattr(cached, "cache_clear", lambda: None)()
 
 
 def bearer(*roles, **claims):
@@ -153,3 +153,33 @@ def test_an_alert_failure_never_fails_the_push(live_app, monkeypatch):
     monkeypatch.setattr(function_app.alerts, "record_alerts", broken)
     r = ingest(bearer(auth.INGEST_ROLE), body())
     assert r.status_code == 202
+
+
+class _Relay:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, event, card):
+        self.sent.append((event, card))
+        return {"ok": True, "channel": "Printing", "via": "test", "activity_id": "1"}
+
+
+def test_an_opened_alert_is_sent_to_the_relay_with_its_printer(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+    sent = _Relay()
+    monkeypatch.setattr(function_app, "relay", lambda: sent)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    ((event, card),) = sent.sent
+    assert (event["printer"], event["event"]) == ("p", "opened")
+    assert "P" in card["body"][0]["text"]
+
+
+def test_a_relay_that_cannot_be_built_never_fails_the_push(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+
+    def broken():
+        raise ValueError("bad relay settings")
+    monkeypatch.setattr(function_app, "relay", broken)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202

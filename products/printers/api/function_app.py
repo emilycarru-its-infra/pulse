@@ -38,7 +38,7 @@ import azure.functions as func
 
 import logging
 
-from pulse_printers import alerts, auth, live
+from pulse_printers import alert_relay, alerts, auth, live
 from pulse_printers.service import PrintersService
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +66,11 @@ def alert_store() -> alerts.AlertStore:
     if not account:
         return alerts.MemoryAlertStore()
     return alerts.TableAlertStore.from_account(account, os.environ.get("PULSE_STATE_TABLE", "state"))
+
+
+@lru_cache(maxsize=1)
+def relay() -> alert_relay.Relay | None:
+    return alert_relay.from_environment()
 
 
 @lru_cache(maxsize=1)
@@ -152,6 +157,13 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
             logging.info("printer alert %s %s %s", e["event"], e["printer"], e["state"])
     except Exception as exc:  # noqa: BLE001
         logging.warning("printer alert update failed: %s", type(exc).__name__)
+        events = []
+    # Delivery is after the state is stored and never fails the push; deliver() catches its own.
+    if events:
+        try:
+            alert_relay.deliver(relay(), events, catalog(), os.environ.get("PULSE_ALERT_PAGE_URL", ""))
+        except Exception as exc:  # noqa: BLE001 - a misconfigured relay, not a delivery failure
+            logging.warning("printer alert delivery unavailable: %s", type(exc).__name__)
     return _json(202, result)
 
 
