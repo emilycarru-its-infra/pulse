@@ -177,3 +177,9 @@ variable "user_assigned_identity" {
   })
   default = null
 }
+
+variable "storage_sas_expiration_period" {
+  description = "SAS validity period in d.hh:mm:ss format. Longer requests are logged. Null leaves the policy unconfigured."
+  type        = string
+  default     = null
+}
