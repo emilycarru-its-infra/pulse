@@ -20,6 +20,10 @@ run "existing_flex_default" {
     error_message = "The existing Flex plan must remain FC1."
   }
   assert {
+    condition     = azurerm_static_web_app.this.resource_group_name == var.resource_group_name
+    error_message = "Existing callers must retain the shared product resource group."
+  }
+  assert {
     condition     = azurerm_function_app_flex_consumption.this[0].app_settings.AzureWebJobsStorage == "" && azurerm_function_app_flex_consumption.this[0].app_settings.AzureWebJobsStorage__accountName == azurerm_storage_account.this.name
     error_message = "Flex must keep its explicit identity-based host storage settings."
   }
@@ -101,5 +105,31 @@ run "user_assigned_identity_dedicated" {
   assert {
     condition     = azurerm_linux_function_app.dedicated[0].identity[0].type == "UserAssigned" && azurerm_linux_function_app.dedicated[0].key_vault_reference_identity_id != null
     error_message = "Dedicated hosting must run on the user-assigned identity, Key Vault references included."
+  }
+}
+
+
+run "static_web_app_uses_separate_group" {
+  command = plan
+
+  variables {
+    static_web_app_resource_group_name = "example-web"
+    custom_domain                      = "product.example.com"
+    dns_zone_name                      = "example.com"
+  }
+
+  assert {
+    condition     = azurerm_static_web_app.this.resource_group_name == "example-web"
+    error_message = "The Static Web App must use its own resource group."
+  }
+
+  assert {
+    condition = alltrue([
+      azurerm_storage_account.this.resource_group_name == var.resource_group_name,
+      azurerm_service_plan.this[0].resource_group_name == var.resource_group_name,
+      azurerm_function_app_flex_consumption.this[0].resource_group_name == var.resource_group_name,
+      azurerm_dns_cname_record.this[0].resource_group_name == var.resource_group_name
+    ])
+    error_message = "The group override must leave storage, the Function App, and DNS in the product group."
   }
 }

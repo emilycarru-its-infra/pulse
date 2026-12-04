@@ -8,6 +8,12 @@ variable "location" {
   type        = string
 }
 
+variable "static_web_app_resource_group_name" {
+  description = "Existing resource group for the Static Web App. Defaults to resource_group_name. When moving an existing app, reconcile its state and site-scoped resources before applying."
+  type        = string
+  default     = null
+}
+
 variable "static_web_app_location" {
   description = "Region for the Static Web App, which is offered in fewer regions (such as westus2, centralus, eastus2, westeurope, eastasia). Defaults to location."
   type        = string
