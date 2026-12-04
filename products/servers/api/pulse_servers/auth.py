@@ -83,11 +83,20 @@ def check_ingest_token(
     return claims
 
 
-def check_key(presented: str | None, expected: str | None) -> None:
-    """Raises Unauthorized unless both are set and equal, compared in constant time."""
-    if not expected or len(expected) < 24:
+def check_key(presented: str | None, expected: str | None, *, next_key: str | None = None) -> None:
+    """Authenticate with either configured key during a credential rotation."""
+    keys = [
+        key.encode()
+        for key in (expected, next_key)
+        if key and len(key) >= 24 and not key.lower().startswith("@microsoft.keyvault(")
+    ]
+    if not keys:
         raise Unauthorized("webhook is not configured")
-    if not presented or not hmac.compare_digest(presented.encode(), expected.encode()):
+    if not presented:
+        raise Unauthorized("wrong key")
+    supplied = presented.encode()
+    matches = [hmac.compare_digest(supplied, key) for key in keys]
+    if not any(matches):
         raise Unauthorized("wrong key")
 
 

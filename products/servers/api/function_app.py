@@ -27,6 +27,7 @@ App settings:
     PULSE_TENANT_ID          the Entra tenant the push token comes from
     PULSE_INGEST_AUDIENCES   comma-separated audiences the push and alarm tokens may carry
     PULSE_SITE24X7_KEY       the shared key of the uptime service's webhook
+    PULSE_SITE24X7_NEXT_KEY  optional second key accepted during rotation
 """
 
 import json
@@ -217,7 +218,9 @@ def alerts_site24x7(req: func.HttpRequest) -> func.HttpResponse:
     return _alert(
         req,
         lambda r: auth.check_key(
-            r.headers.get("X-Pulse-Key"), os.environ.get("PULSE_SITE24X7_KEY")
+            r.headers.get("X-Pulse-Key"),
+            os.environ.get("PULSE_SITE24X7_KEY"),
+            next_key=os.environ.get("PULSE_SITE24X7_NEXT_KEY"),
         ),
         live.parse_site24x7,
     )
