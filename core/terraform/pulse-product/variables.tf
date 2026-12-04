@@ -24,6 +24,12 @@ variable "storage_account_name" {
   }
 }
 
+variable "http2_enabled" {
+  description = "Allow clients to negotiate HTTP/2 with the Function App frontend."
+  type        = bool
+  default     = false
+}
+
 variable "function_app_name" {
   description = "Globally unique Function App name; its default host is <name>.azurewebsites.net, which the agents post to."
   type        = string
