@@ -2,7 +2,9 @@
 
 A poller next to the print server posts every queue's state every few minutes (contract
 ``pulse.printer-health/1``). Each entry names a print queue as ``<server>\\<queue name>``; the
-queue name is matched, case-insensitively, to the queues the catalog lists for each printer.
+qualified route is matched case-insensitively to the catalog. Legacy queue-only names match
+only one physical printer, and never override a contradictory explicit server. Ambiguous
+routes are counted without updating a printer.
 The `live` source then answers for a printer from what is stored: the worst state of its
 queues reported within the staleness window, and `unknown` once nothing fresh is left. It
 never falls back to sample data.
@@ -11,10 +13,10 @@ never falls back to sample data.
 from __future__ import annotations
 
 import json
-import re
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
+from urllib.parse import unquote, urlsplit
 
 CONTRACT = "pulse.printer-health/1"
 STATES = {"ready", "printing", "attention", "stopped", "offline", "unknown"}
@@ -52,29 +54,87 @@ def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def queue_name(text: Any) -> str | None:
-    """A print queue's name without its server: ``server\\Queue`` and ``lpd://server/Queue``
-    both read as ``queue``."""
+def queue_route(text: Any) -> tuple[str | None, str] | None:
+    """A normalized server and queue, or a legacy name with no server; no alias inference."""
     if not isinstance(text, str):
         return None
-    name = re.split(r"[\\/]", text.strip())[-1].strip().casefold()
-    return name or None
+    text = text.strip()
+    if "://" in text:
+        try:
+            parsed = urlsplit(text)
+            if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                return None
+            server, queue = parsed.hostname, unquote(parsed.path.lstrip("/"))
+        except ValueError:
+            return None
+    elif "\\" in text:
+        server, separator, queue = text.lstrip("\\").partition("\\")
+        if not separator or not server:
+            return None
+    else:
+        server, queue = None, text
+    queue = queue.strip().casefold()
+    if not queue:
+        return None
+    if server is not None:
+        server = server.strip().casefold().rstrip(".")
+        if not server:
+            return None
+    return server, queue
+
+
+def queue_name(text: Any) -> str | None:
+    route = queue_route(text)
+    return route[1] if route else None
+
+
+def queue_key(text: Any) -> str | None:
+    route = queue_route(text)
+    if route is None:
+        return None
+    server, name = route
+    return f"{server}\\{name}" if server else name
 
 
 class Matcher:
     """Finds the catalog printer a print queue belongs to, from each printer's `queues`."""
 
     def __init__(self, catalog: dict):
-        self.queue: dict[str, str] = {}
+        self.routes: dict[tuple[str, str], set[str]] = {}
+        self.names: dict[str, set[str]] = {}
+        self.legacy: set[str] = set()
         for printer in catalog.get("printers", []):
             for q in printer.get("queues") or []:
-                name = queue_name(q)
-                if name:
-                    self.queue.setdefault(name, printer["id"])
+                route = queue_route(q)
+                if route is None:
+                    continue
+                server, name = route
+                self.names.setdefault(name, set()).add(printer["id"])
+                if server is None:
+                    self.legacy.add(name)
+                else:
+                    self.routes.setdefault((server, name), set()).add(printer["id"])
+
+    def resolve(self, print_queue: Any) -> tuple[str | None, bool]:
+        """The physical printer and whether resolution failed because several could match."""
+        route = queue_route(print_queue)
+        if route is None:
+            return None, False
+        server, name = route
+        candidates = self.names.get(name, set())
+        if server is not None:
+            exact = self.routes.get((server, name))
+            if exact:
+                candidates = exact
+            elif name not in self.legacy:
+                # A different known server is a contradiction, even if the name is unique.
+                return None, False
+        if len(candidates) == 1:
+            return next(iter(candidates)), False
+        return None, len(candidates) > 1
 
     def match(self, print_queue: Any) -> str | None:
-        name = queue_name(print_queue)
-        return self.queue.get(name) if name else None
+        return self.resolve(print_queue)[0]
 
 
 # --- The push -----------------------------------------------------------------------------
@@ -219,18 +279,20 @@ class TableStore:
 
 def record_push(store: Store, matcher: Matcher, entries: list[dict]) -> dict:
     by_printer: dict[str, dict[str, dict]] = {}
-    unmatched = 0
+    unmatched = ambiguous = 0
     for e in entries:
-        pid = matcher.match(e["print_queue"])
+        pid, conflict = matcher.resolve(e["print_queue"])
         if pid is None:
             unmatched += 1
+            ambiguous += int(conflict)
             continue
-        by_printer.setdefault(pid, {})[queue_name(e["print_queue"])] = e
+        by_printer.setdefault(pid, {})[queue_key(e["print_queue"])] = e
     for pid, queues in by_printer.items():
         store.put_printer(pid, queues)
     return {
         "matched": sum(len(q) for q in by_printer.values()),
         "unmatched": unmatched,
+        "ambiguous": ambiguous,
         "printers": len(by_printer),
     }
 
