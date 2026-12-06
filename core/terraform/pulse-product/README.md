@@ -93,6 +93,7 @@ cd examples/basic && terraform init -backend=false && terraform validate
 | `function_app_name` | string | required | Globally unique; agents post to `https://<name>.azurewebsites.net/api/ingest` |
 | `static_web_app_name` | string | required | |
 | `static_web_app_location` | string | `location` | Static Web Apps run in fewer regions |
+| `static_web_app_resource_group_name` | string | `resource_group_name` | Existing resource group for the Static Web App. Move and re-import an existing site before changing this input. |
 | `storage_replication_type` | string | `LRS` | |
 | `events_table_name` | string | `events` | Every event, append-only |
 | `state_table_name` | string | `state` | Latest event per seat |

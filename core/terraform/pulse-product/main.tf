@@ -267,7 +267,7 @@ resource "azurerm_role_assignment" "blobs" {
 
 resource "azurerm_static_web_app" "this" {
   name                = var.static_web_app_name
-  resource_group_name = var.resource_group_name
+  resource_group_name = coalesce(var.static_web_app_resource_group_name, var.resource_group_name)
   location            = coalesce(var.static_web_app_location, var.location)
   sku_tier            = "Standard"
   sku_size            = "Standard"
