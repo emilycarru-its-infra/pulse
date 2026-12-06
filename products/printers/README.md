@@ -60,6 +60,16 @@ optionally `PULSE_STALE_SECONDS`. The module sets `PULSE_STORAGE_ACCOUNT` and
 the site lists `/api/ingest/health` in the module's `browser_paths` (no client certificate)
 and `unauthenticated_paths` (no Static Web App sign-in); the code checks the token.
 
+To deliver printer incidents through an Entra-authenticated card relay, configure
+`PULSE_ALERT_RELAY_URL`, `PULSE_ALERT_RELAY_AUDIENCE` and `PULSE_ALERT_CHANNEL`, optionally
+`PULSE_ALERT_TEAM` and `PULSE_ALERT_PAGE_URL`. The Function identity needs access to that relay.
+An opened or changed fault and its recovery share one incident key per printer. Health and
+alert state are saved independently of delivery. One pending notification per printer survives
+failed sends and is retried on later health pushes, including unchanged reports. New conditions
+replace stale unsent details; this is current-condition delivery, not an event-history queue.
+Successful delivery acknowledges only the stored version read. Delivery is at least once: a
+crash after posting and before acknowledgement can repeat a card in the same incident thread.
+
 ## Live state
 
 A poller beside the print server reads every queue's state every couple of minutes and posts

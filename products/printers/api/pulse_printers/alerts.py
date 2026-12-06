@@ -32,6 +32,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
+from uuid import uuid4
 
 from .live import PAGE_STATE, SEVERITY, Matcher, _iso, _parse_time
 
@@ -135,6 +136,7 @@ def _cleared(rec: dict) -> dict:
 class AlertStore(Protocol):
     def records(self) -> dict[str, dict]: ...
     def put(self, printer_id: str, record: dict) -> None: ...
+    def ack_delivery(self, printer_id: str, delivery_id: str) -> bool: ...
 
 
 class MemoryAlertStore:
@@ -149,6 +151,14 @@ class MemoryAlertStore:
     def put(self, printer_id: str, record: dict) -> None:
         with self._lock:
             self._rows[printer_id] = json.loads(json.dumps(record))
+
+    def ack_delivery(self, printer_id: str, delivery_id: str) -> bool:
+        with self._lock:
+            record = self._rows.get(printer_id, {})
+            if (record.get("delivery_pending") or {}).get("id") != delivery_id:
+                return False
+            record.pop("delivery_pending")
+            return True
 
 
 class TableAlertStore:
@@ -193,6 +203,27 @@ class TableAlertStore:
             mode="replace",
         )
 
+    def ack_delivery(self, printer_id: str, delivery_id: str) -> bool:
+        from azure.core import MatchConditions
+        from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
+
+        try:
+            entity = self.table.get_entity("alert", printer_id)
+            record = json.loads(entity.get("alert") or "{}")
+            if (record.get("delivery_pending") or {}).get("id") != delivery_id:
+                return False
+            record.pop("delivery_pending")
+            self.table.update_entity(
+                {"PartitionKey": "alert", "RowKey": printer_id,
+                 "alert": json.dumps(record, separators=(",", ":"))},
+                mode="replace", etag=entity.metadata["etag"],
+                match_condition=MatchConditions.IfNotModified,
+            )
+            return True
+        except (ResourceModifiedError, ResourceNotFoundError):
+            # A later push owns this row now; never overwrite it to acknowledge an old send.
+            return False
+
 
 def record_alerts(
     store: AlertStore,
@@ -200,6 +231,7 @@ def record_alerts(
     entries: list[dict],
     now: datetime | None = None,
     policy: Policy = Policy(),
+    queue_delivery: bool = False,
 ) -> list[dict]:
     """Advance every printer this push names; write only records that changed. Returns the
     events, ``[{"printer": id, "event": ..., "state": ..., "detail": ...}]``."""
@@ -209,17 +241,26 @@ def record_alerts(
     for pid, (state, detail) in sorted(printer_states(matcher, entries).items()):
         before = current.get(pid)
         after, event = advance(before, state, detail, now, policy)
-        if after != (before or EMPTY):
-            store.put(pid, after)
+        pending = (before or {}).get("delivery_pending")
+        if pending:
+            after["delivery_pending"] = pending
         if event:
-            events.append(
-                {
+            notification = {
                     "printer": pid,
                     "event": event,
                     "state": after.get("state", state),
                     "detail": after.get("detail", detail),
                 }
-            )
+            events.append(notification)
+            if queue_delivery:
+                # Retain the latest useful condition, rather than replay stale fault history.
+                # If the opening was not sent, a changed fault still opens the incident.
+                queued = dict(notification)
+                if event == "changed" and pending and pending["event"]["event"] == "opened":
+                    queued["event"] = "opened"
+                after["delivery_pending"] = {"id": str(uuid4()), "event": queued}
+        if after != (before or EMPTY):
+            store.put(pid, after)
     return events
 
 
