@@ -2,12 +2,17 @@
 
 Each printer has one incident thread, keyed by its id. ``opened`` starts the thread,
 ``changed`` replies in it, and ``closed`` posts the recovery and closes it: the relay's
-``incident`` contract does the threading, so this module keeps no delivery state. No shared
+``incident`` contract does the threading. The alert row retains its latest pending delivery. No shared
 keys: the function's managed identity gets a token for the relay's audience.
 
 Nothing is sent unless ``PULSE_ALERT_RELAY_URL``, ``PULSE_ALERT_RELAY_AUDIENCE`` and
 ``PULSE_ALERT_CHANNEL`` are all set. A failed delivery is logged by exception class and never
 fails the health push that raised the event.
+
+Pending delivery is retried on subsequent health pushes, including unchanged or unknown
+reports. New transitions coalesce to the latest condition, rather than replaying an outage's
+entire fault history. Delivery is at least once: a process interruption after posting but
+before acknowledging storage can repeat a card; the relay incident key keeps one thread.
 """
 
 from __future__ import annotations
@@ -120,4 +125,23 @@ def deliver(relay: Relay | None, events: list[dict], catalog: dict, page_url: st
             counts["failed"] += 1
             logging.warning("printer alert %s %s not delivered: %s", event["event"], event["printer"],
                             type(exc).__name__)
+    return counts
+
+
+def deliver_pending(relay, store, catalog: dict, page_url: str = "") -> dict[str, int]:
+    """Acknowledge only confirmed sends of the exact pending version that was read."""
+    counts = {"sent": 0, "skipped": 0, "failed": 0}
+    for pid, record in store.records().items():
+        pending = record.get("delivery_pending")
+        if not pending:
+            continue
+        result = deliver(relay, [pending["event"]], catalog, page_url)
+        for key, value in result.items():
+            counts[key] += value
+        if result["sent"]:
+            try:
+                if not store.ack_delivery(pid, pending["id"]):
+                    logging.warning("printer alert delivery acknowledgement deferred")
+            except Exception as exc:  # noqa: BLE001
+                logging.warning("printer alert delivery acknowledgement failed: %s", type(exc).__name__)
     return counts

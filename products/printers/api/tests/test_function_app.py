@@ -164,6 +164,30 @@ class _Relay:
         return {"ok": True, "channel": "Printing", "via": "test", "activity_id": "1"}
 
 
+def test_unchanged_health_retries_a_failed_notification_without_losing_live_state(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+
+    class IntermittentRelay(_Relay):
+        fail = True
+
+        def send(self, event, card):
+            self.sent.append((event, card))
+            if self.fail:
+                raise OSError("unavailable")
+            return {"ok": True}
+
+    sender = IntermittentRelay()
+    monkeypatch.setattr(function_app, "relay", lambda: sender)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert function_app.alert_store().records()["p"]["phase"] == "open"
+    sender.fail = False
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert len(sender.sent) == 2
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert len(sender.sent) == 2
+
+
 def test_an_opened_alert_is_sent_to_the_relay_with_its_printer(live_app, monkeypatch):
     monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
     function_app.alert_policy.cache_clear()
