@@ -61,12 +61,12 @@ def live_app(tmp_path, monkeypatch):
     monkeypatch.delenv("PULSE_STORAGE_ACCOUNT", raising=False)
     monkeypatch.setattr(auth, "_jwks", lambda tenant: _Keys())
     for cached in (function_app.service, function_app.catalog, function_app.matcher, function_app.store,
-                   function_app.alert_store, function_app.alert_policy):
-        cached.cache_clear()
+                   function_app.alert_store, function_app.alert_policy, function_app.relay):
+        getattr(cached, "cache_clear", lambda: None)()
     yield
     for cached in (function_app.service, function_app.catalog, function_app.matcher, function_app.store,
-                   function_app.alert_store, function_app.alert_policy):
-        cached.cache_clear()
+                   function_app.alert_store, function_app.alert_policy, function_app.relay):
+        getattr(cached, "cache_clear", lambda: None)()
 
 
 def bearer(*roles, **claims):
@@ -119,7 +119,7 @@ def test_a_push_shows_on_the_live_page(live_app):
     before = get("status")
     assert before["sample"] is False and {p["state"] for p in before["printers"]} == {"unknown"}
     r = ingest(bearer(auth.INGEST_ROLE), body())
-    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "printers": 1}
+    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "ambiguous": 0, "printers": 1}
     function_app.service.cache_clear()  # a fresh read, past the source's short row cache
     status = get("status")
     p = {x["id"]: x for x in status["printers"]}
@@ -141,7 +141,7 @@ def test_a_fault_push_opens_an_alert_the_page_can_list(live_app, monkeypatch):
     monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
     function_app.alert_policy.cache_clear()
     r = ingest(bearer(auth.INGEST_ROLE), body())
-    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "printers": 1}
+    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "ambiguous": 0, "printers": 1}
     out = json.loads(function_app.alert_list(func.HttpRequest("GET", "/api/alerts", body=b"")).get_body())
     assert [(a["id"], a["state"], a["detail"]) for a in out["open"]] == [("p", "attention", "Low toner (0%)")]
     assert out["recent"] == []
@@ -153,3 +153,73 @@ def test_an_alert_failure_never_fails_the_push(live_app, monkeypatch):
     monkeypatch.setattr(function_app.alerts, "record_alerts", broken)
     r = ingest(bearer(auth.INGEST_ROLE), body())
     assert r.status_code == 202
+
+
+class _Relay:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, event, card):
+        self.sent.append((event, card))
+        return {"ok": True, "channel": "Printing", "via": "test", "activity_id": "1"}
+
+
+def test_unchanged_health_retries_a_failed_notification_without_losing_live_state(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+
+    class IntermittentRelay(_Relay):
+        fail = True
+
+        def send(self, event, card):
+            self.sent.append((event, card))
+            if self.fail:
+                raise OSError("unavailable")
+            return {"ok": True}
+
+    sender = IntermittentRelay()
+    monkeypatch.setattr(function_app, "relay", lambda: sender)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert function_app.alert_store().records()["p"]["phase"] == "open"
+    sender.fail = False
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert len(sender.sent) == 2
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    assert len(sender.sent) == 2
+
+
+def test_an_opened_alert_is_sent_to_the_relay_with_its_printer(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+    sent = _Relay()
+    monkeypatch.setattr(function_app, "relay", lambda: sent)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+    ((event, card),) = sent.sent
+    assert (event["printer"], event["event"]) == ("p", "opened")
+    assert "P" in card["body"][0]["text"]
+
+
+def test_a_relay_that_cannot_be_built_never_fails_the_push(live_app, monkeypatch):
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+
+    def broken():
+        raise ValueError("bad relay settings")
+    monkeypatch.setattr(function_app, "relay", broken)
+    assert ingest(bearer(auth.INGEST_ROLE), body()).status_code == 202
+
+
+def test_ambiguous_push_reports_the_conflict_without_health_or_alert_updates(live_app, monkeypatch):
+    ambiguous = {**CATALOG, "printers": [{**p, "queues": ["Lab-BW"]} for p in CATALOG["printers"]]}
+    (function_app.HERE / "catalog.json").write_text(json.dumps(ambiguous))
+    function_app.catalog.cache_clear()
+    function_app.matcher.cache_clear()
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+    response = ingest(bearer(auth.INGEST_ROLE), body())
+    assert response.status_code == 202
+    assert json.loads(response.get_body()) == {
+        "matched": 0, "unmatched": 1, "ambiguous": 1, "printers": 0,
+    }
+    assert function_app.store().rows() == {}
+    assert function_app.alert_store().records() == {}

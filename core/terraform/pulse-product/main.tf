@@ -154,6 +154,7 @@ resource "azurerm_function_app_flex_consumption" "this" {
   }
 
   site_config {
+    http2_enabled                          = var.http2_enabled
     minimum_tls_version                    = "1.2"
     application_insights_connection_string = azurerm_application_insights.this.connection_string
   }
@@ -204,6 +205,7 @@ resource "azurerm_linux_function_app" "dedicated" {
   key_vault_reference_identity_id = local.uai != null ? local.uai.id : null
 
   site_config {
+    http2_enabled                          = var.http2_enabled
     always_on                              = true
     minimum_tls_version                    = "1.2"
     ftps_state                             = "Disabled"

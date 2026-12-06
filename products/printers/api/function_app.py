@@ -38,7 +38,7 @@ import azure.functions as func
 
 import logging
 
-from pulse_printers import alerts, auth, live
+from pulse_printers import alert_relay, alerts, auth, live
 from pulse_printers.service import PrintersService
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +66,11 @@ def alert_store() -> alerts.AlertStore:
     if not account:
         return alerts.MemoryAlertStore()
     return alerts.TableAlertStore.from_account(account, os.environ.get("PULSE_STATE_TABLE", "state"))
+
+
+@lru_cache(maxsize=1)
+def relay() -> alert_relay.Relay | None:
+    return alert_relay.from_environment()
 
 
 @lru_cache(maxsize=1)
@@ -144,14 +149,27 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
     except live.ContractError as e:
         return _json(400, {"error": str(e)})
     result = live.record_push(store(), matcher(), entries)
+    sender = None
+    try:
+        sender = relay()
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("printer alert delivery unavailable: %s", type(exc).__name__)
+    configured = all(os.environ.get(k, "").strip() for k in (
+        "PULSE_ALERT_RELAY_URL", "PULSE_ALERT_RELAY_AUDIENCE", "PULSE_ALERT_CHANNEL"))
     # Alerts follow the state that was just stored. A failure here is logged and the push
     # still succeeds: the page's state must never wait on alert bookkeeping.
     try:
-        events = alerts.record_alerts(alert_store(), matcher(), entries, policy=alert_policy())
+        events = alerts.record_alerts(alert_store(), matcher(), entries, policy=alert_policy(),
+                                     queue_delivery=sender is not None or configured)
         for e in events:
             logging.info("printer alert %s %s %s", e["event"], e["printer"], e["state"])
     except Exception as exc:  # noqa: BLE001
         logging.warning("printer alert update failed: %s", type(exc).__name__)
+    # Retry pending delivery even when this push caused no new lifecycle transition.
+    try:
+        alert_relay.deliver_pending(sender, alert_store(), catalog(), os.environ.get("PULSE_ALERT_PAGE_URL", ""))
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("printer alert delivery unavailable: %s", type(exc).__name__)
     return _json(202, result)
 
 

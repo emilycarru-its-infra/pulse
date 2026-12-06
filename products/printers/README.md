@@ -28,7 +28,7 @@ comes from a source, chosen with `PULSE_SOURCE`:
 | `GET /api/summary` | The hub | One line, a level (`ok`, `warn`, `bad`, `idle`) and the counts |
 | `GET /api/alerts` | The page, with each status refresh | Open printer alerts, worst and oldest first, and alerts closed in the last day |
 | `POST /api/GetRoles` | The Static Web App's sign-in | The Static Web App roles for the user's app roles |
-| `POST /api/ingest/health` | The print server's poller, directly on the Function App host | `202` with the queues matched and unmatched |
+| `POST /api/ingest/health` | The print server's poller, directly on the Function App host | `202` with matched, unmatched and ambiguous queue counts |
 
 ## Run it locally
 
@@ -60,6 +60,16 @@ optionally `PULSE_STALE_SECONDS`. The module sets `PULSE_STORAGE_ACCOUNT` and
 the site lists `/api/ingest/health` in the module's `browser_paths` (no client certificate)
 and `unauthenticated_paths` (no Static Web App sign-in); the code checks the token.
 
+To deliver printer incidents through an Entra-authenticated card relay, configure
+`PULSE_ALERT_RELAY_URL`, `PULSE_ALERT_RELAY_AUDIENCE` and `PULSE_ALERT_CHANNEL`, optionally
+`PULSE_ALERT_TEAM` and `PULSE_ALERT_PAGE_URL`. The Function identity needs access to that relay.
+An opened or changed fault and its recovery share one incident key per printer. Health and
+alert state are saved independently of delivery. One pending notification per printer survives
+failed sends and is retried on later health pushes, including unchanged reports. New conditions
+replace stale unsent details; this is current-condition delivery, not an event-history queue.
+Successful delivery acknowledges only the stored version read. Delivery is at least once: a
+crash after posting and before acknowledgement can repeat a card in the same incident thread.
+
 ## Live state
 
 A poller beside the print server reads every queue's state every couple of minutes and posts
@@ -88,9 +98,14 @@ delegated (user) token is refused.
 `state` is one of `ready`, `printing`, `attention`, `stopped`, `offline` and `unknown`;
 `detail`, the counts and `checked_at` may be null (a null `checked_at` means `generated_at`).
 Anything else is refused with `400`, as is a body over 2 MB or more than 5000 entries. A
-queue is matched to the printer whose catalog `queues` list its name, without the server and
-case-insensitively; unmatched queues are counted and dropped. A push is a snapshot: each
-matched printer's stored queues are replaced by the ones it carried.
+queue is matched case-insensitively to its full server and queue in the catalog's `queues`.
+Queue URLs and Windows UNC routes are accepted. A legacy queue-only name can match only
+one physical printer, and a fallback never overrides a contradictory explicit server.
+Server aliases must be resolved by the caller's configuration; they are not guessed.
+Shared or otherwise ambiguous routes update no printer. The response's `ambiguous` count
+is a subset of `unmatched`; unresolved entries are counted and dropped.
+A push is a snapshot: each matched printer's stored queues are replaced by the ones it
+carried, retaining distinct servers even when their queue names are equal.
 
 The live page shows the worst state among a printer's queues reported within
 `PULSE_STALE_SECONDS` (default 600), with held jobs, jobs and pages today summed across them.
