@@ -80,7 +80,7 @@ def test_live_status_joins_posted_state_to_the_catalog():
                            entry("Lab-Colour-Staff", "attention", detail="Low toner (0%)", held_jobs=1, jobs_today=4),
                            entry("Office-BW", "stopped", detail="Device door is open"),
                            entry("Unknown-Queue"))
-    assert result == {"matched": 3, "unmatched": 1, "printers": 2}
+    assert result == {"matched": 3, "unmatched": 1, "ambiguous": 0, "printers": 2}
     s, p = status(store)
     assert s["sample"] is False
     assert (p["lab"]["state"], p["lab"]["detail"]) == ("attention", "Low toner (0%)")
@@ -124,7 +124,7 @@ def test_a_push_replaces_a_printers_queues():
     m = live.Matcher(CATALOG)
     live.record_push(store, m, live.parse_push(push([entry("Lab-Colour", "attention"), entry("Lab-Colour-Staff")]), NOW))
     live.record_push(store, m, live.parse_push(push([entry("Lab-Colour")]), NOW))
-    assert set(store.rows()["lab"]) == {"lab-colour"}
+    assert set(store.rows()["lab"]) == {"printsrv\\lab-colour"}
 
 
 def test_live_summary_says_when_nothing_reports():

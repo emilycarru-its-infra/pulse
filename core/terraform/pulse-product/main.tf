@@ -54,6 +54,14 @@ resource "azurerm_storage_account" "this" {
   default_to_oauth_authentication = true
   allow_nested_items_to_be_public = false
   tags                            = var.tags
+
+  dynamic "sas_policy" {
+    for_each = var.storage_sas_expiration_period == null ? [] : [var.storage_sas_expiration_period]
+    content {
+      expiration_period = sas_policy.value
+      expiration_action = "Log"
+    }
+  }
 }
 
 # The tables go through ARM. azurerm_storage_table still writes table ACLs over the data
