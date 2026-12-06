@@ -119,7 +119,7 @@ def test_a_push_shows_on_the_live_page(live_app):
     before = get("status")
     assert before["sample"] is False and {p["state"] for p in before["printers"]} == {"unknown"}
     r = ingest(bearer(auth.INGEST_ROLE), body())
-    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "printers": 1}
+    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "ambiguous": 0, "printers": 1}
     function_app.service.cache_clear()  # a fresh read, past the source's short row cache
     status = get("status")
     p = {x["id"]: x for x in status["printers"]}
@@ -141,7 +141,7 @@ def test_a_fault_push_opens_an_alert_the_page_can_list(live_app, monkeypatch):
     monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
     function_app.alert_policy.cache_clear()
     r = ingest(bearer(auth.INGEST_ROLE), body())
-    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "printers": 1}
+    assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "ambiguous": 0, "printers": 1}
     out = json.loads(function_app.alert_list(func.HttpRequest("GET", "/api/alerts", body=b"")).get_body())
     assert [(a["id"], a["state"], a["detail"]) for a in out["open"]] == [("p", "attention", "Low toner (0%)")]
     assert out["recent"] == []
@@ -153,3 +153,19 @@ def test_an_alert_failure_never_fails_the_push(live_app, monkeypatch):
     monkeypatch.setattr(function_app.alerts, "record_alerts", broken)
     r = ingest(bearer(auth.INGEST_ROLE), body())
     assert r.status_code == 202
+
+
+def test_ambiguous_push_reports_the_conflict_without_health_or_alert_updates(live_app, monkeypatch):
+    ambiguous = {**CATALOG, "printers": [{**p, "queues": ["Lab-BW"]} for p in CATALOG["printers"]]}
+    (function_app.HERE / "catalog.json").write_text(json.dumps(ambiguous))
+    function_app.catalog.cache_clear()
+    function_app.matcher.cache_clear()
+    monkeypatch.setenv("PULSE_ALERT_HOLD_SECONDS", "0")
+    function_app.alert_policy.cache_clear()
+    response = ingest(bearer(auth.INGEST_ROLE), body())
+    assert response.status_code == 202
+    assert json.loads(response.get_body()) == {
+        "matched": 0, "unmatched": 1, "ambiguous": 1, "printers": 0,
+    }
+    assert function_app.store().rows() == {}
+    assert function_app.alert_store().records() == {}
