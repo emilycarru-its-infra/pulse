@@ -123,8 +123,8 @@ Server service groups can be projected from authoritative inventory through
 `POST /api/ingest/inventory`, authenticated by the dedicated `Pulse.Inventory` application
 role. The bounded `pulse.server-inventory/1` snapshot contains a retrieval timestamp and
 canonical item IDs, item versions and nullable `service_group` values. It contains no category
-mapping. The receiver matches only configured `cellarum_item_id` identities; outside-catalog
-items are counted separately and missing bindings remain unknown. Older versions cannot undo
+mapping. The receiver matches configured `ledgine_item_id` identities and accepts `cellarum_item_id`
+from existing catalogs. Conflicting bindings are treated as unknown. Outside-catalog items are counted separately. Older versions cannot undo
 newer classifications, and a newer blank value clears the previous group. Inventory failures
 remain separate from health and runtime evidence.
 

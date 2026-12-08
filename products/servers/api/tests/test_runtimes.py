@@ -124,18 +124,24 @@ def test_installed_evidence_requires_explicit_kind_and_zero_processes():
             runtime.parse(invalid, NOW)
 
 
-def test_hybrid_projection_requires_reviewed_node_and_canonical_item():
+@pytest.mark.parametrize("catalog_field", ["ledgine_item_id", "cellarum_item_id"])
+def test_hybrid_projection_requires_reviewed_node_and_canonical_item(catalog_field):
     incoming = row()
     incoming["key"] = {"aws_ssm_node_id": "mi-0123456789abcdef0"}
     incoming["facts"]["instance_id"] = incoming["key"]["aws_ssm_node_id"]
     runtime.parse({"contract": runtime.CONTRACT, "servers": [incoming]}, NOW)
-    catalog = {"servers": [{"id": "example", "ssm_node_id": "mi-0123456789abcdef0", "cellarum_item_id": incoming["item_id"]}]}
+    catalog = {"servers": [{"id": "example", "ssm_node_id": "mi-0123456789abcdef0", catalog_field: incoming["item_id"]}]}
     assert runtime.record(runtime.Store(), catalog, [incoming]) == {"matched": 1, "unmatched": 0}
-    catalog["servers"][0]["cellarum_item_id"] = "another-item"
+    other_field = "cellarum_item_id" if catalog_field == "ledgine_item_id" else "ledgine_item_id"
+    catalog["servers"][0][other_field] = "another-item"
+    assert runtime.record(runtime.Store(), catalog, [incoming])["unmatched"] == 1
+    del catalog["servers"][0][other_field]
+    catalog["servers"][0][catalog_field] = "another-item"
     assert runtime.record(runtime.Store(), catalog, [incoming])["unmatched"] == 1
 
 
-def test_managed_device_projection_joins_by_serial_and_canonical_item():
+@pytest.mark.parametrize("catalog_field", ["ledgine_item_id", "cellarum_item_id"])
+def test_managed_device_projection_joins_by_serial_and_canonical_item(catalog_field):
     incoming = row()
     incoming["key"] = {"reportmate_serial": "SERIAL0001"}
     incoming["facts"].pop("instance_id")
@@ -147,9 +153,13 @@ def test_managed_device_projection_joins_by_serial_and_canonical_item():
          "process_count": 0, "executable": "/opt/homebrew/Cellar/httpd/", "evidence_kind": "installed_homebrew_package_inventory"},
     ]
     runtime.parse({"contract": runtime.CONTRACT, "servers": [incoming]}, NOW)
-    catalog = {"servers": [{"id": "example", "reportmate_serial": "SERIAL0001", "cellarum_item_id": incoming["item_id"]}]}
+    catalog = {"servers": [{"id": "example", "reportmate_serial": "SERIAL0001", catalog_field: incoming["item_id"]}]}
     assert runtime.record(runtime.Store(), catalog, [incoming]) == {"matched": 1, "unmatched": 0}
-    catalog["servers"][0]["cellarum_item_id"] = "another-item"
+    other_field = "cellarum_item_id" if catalog_field == "ledgine_item_id" else "ledgine_item_id"
+    catalog["servers"][0][other_field] = "another-item"
+    assert runtime.record(runtime.Store(), catalog, [incoming])["unmatched"] == 1
+    del catalog["servers"][0][other_field]
+    catalog["servers"][0][catalog_field] = "another-item"
     assert runtime.record(runtime.Store(), catalog, [incoming])["unmatched"] == 1
     mismatched = deepcopy(incoming)
     mismatched["facts"]["serial"] = "SERIAL0002"
