@@ -10,6 +10,15 @@ CONTRACT = "pulse.server-runtimes/1"
 MAX_AGE = timedelta(hours=1)
 
 
+def catalog_item_id(server):
+    """Read the canonical inventory binding from either catalog format."""
+    canonical = server.get("ledgine_item_id")
+    legacy = server.get("cellarum_item_id")
+    if canonical and legacy and canonical != legacy:
+        return None
+    return canonical or legacy
+
+
 class ContractError(ValueError):
     pass
 
@@ -213,15 +222,26 @@ class Store:
 
 
 def record(store, catalog, rows):
+    servers = catalog.get("servers", [])
     ids = {}
-    for server in catalog.get("servers", []):
+    for server in servers:
         ids.setdefault(server.get("aws_instance_id"), []).append(server["id"])
     matched = unmatched = 0
     for row in rows:
         if "reportmate_serial" in row["key"]:
-            matches = [s["id"] for s in catalog.get("servers", []) if s.get("reportmate_serial") == row["key"]["reportmate_serial"] and s.get("cellarum_item_id") == row["item_id"]]
+            matches = [
+                server["id"]
+                for server in servers
+                if server.get("reportmate_serial") == row["key"]["reportmate_serial"]
+                and catalog_item_id(server) == row["item_id"]
+            ]
         elif "aws_ssm_node_id" in row["key"]:
-            matches = [s["id"] for s in catalog.get("servers", []) if s.get("ssm_node_id") == row["key"]["aws_ssm_node_id"] and s.get("cellarum_item_id") == row["item_id"]]
+            matches = [
+                server["id"]
+                for server in servers
+                if server.get("ssm_node_id") == row["key"]["aws_ssm_node_id"]
+                and catalog_item_id(server) == row["item_id"]
+            ]
         else:
             matches = ids.get(row["key"]["aws_instance_id"], [])
         if len(matches) != 1:

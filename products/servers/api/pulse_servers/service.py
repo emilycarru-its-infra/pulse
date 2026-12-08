@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 from pulse_servers.patches import assessments
 from pulse_servers.application_assessments import assessments as application_assessments
-from pulse_servers.runtimes import time, view
+from pulse_servers.runtimes import catalog_item_id, time, view
 
 STATES = ["up", "degraded", "down", "stopped", "unknown"]
 # How bad a state is when a group takes the worst of its servers. A stopped server is stopped on
@@ -98,7 +98,7 @@ class ServersService:
             if self.inventory_store is not None:
                 row.pop("service_group", None)
                 source = inventory_rows.get(server["id"])
-                if source and source["item_id"] == server.get("cellarum_item_id"):
+                if source and source["item_id"] == catalog_item_id(server):
                     if source["service_group"]:
                         row["service_group"] = source["service_group"]
                     row["inventorySource"] = {

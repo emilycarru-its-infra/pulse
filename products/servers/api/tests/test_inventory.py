@@ -33,13 +33,14 @@ def test_source_versions_prevent_replays_rolling_back_or_conflicting_with_invent
     )
 
 
-def test_only_canonical_bindings_match_and_unknown_inventory_stays_unknown():
+@pytest.mark.parametrize("catalog_field", ["ledgine_item_id", "cellarum_item_id"])
+def test_only_canonical_bindings_match_and_unknown_inventory_stays_unknown(catalog_field):
     uid = str(uuid4())
     catalog = {
         "servers": [
             {
                 "id": "one",
-                "cellarum_item_id": uid,
+                catalog_field: uid,
                 "service_group": "Old dashboard grouping",
                 "services": ["dns", "identity"],
             },

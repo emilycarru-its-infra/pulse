@@ -5,7 +5,7 @@ import threading
 from datetime import timedelta
 from uuid import UUID
 
-from .runtimes import ContractError, time
+from .runtimes import ContractError, catalog_item_id, time
 
 CONTRACT = "pulse.server-inventory/1"
 
@@ -126,7 +126,7 @@ class Store:
 def record(store, catalog, rows):
     by_id = {}
     for server in catalog.get("servers", []):
-        uid = server.get("cellarum_item_id")
+        uid = catalog_item_id(server)
         if uid:
             if uid in by_id:
                 raise ContractError("ambiguous inventory binding in site catalog")
@@ -143,6 +143,6 @@ def record(store, catalog, rows):
         "matched": matched,
         "outside_catalog": outside,
         "unbound_catalog": [
-            s["id"] for s in catalog.get("servers", []) if not s.get("cellarum_item_id")
+            s["id"] for s in catalog.get("servers", []) if not catalog_item_id(s)
         ],
     }
