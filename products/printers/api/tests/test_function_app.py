@@ -223,3 +223,30 @@ def test_ambiguous_push_reports_the_conflict_without_health_or_alert_updates(liv
     }
     assert function_app.store().rows() == {}
     assert function_app.alert_store().records() == {}
+
+
+def test_accepted_push_logs_aggregate_alert_state(live_app, caplog):
+    import logging
+
+    with caplog.at_level(logging.INFO):
+        response = ingest(bearer(auth.INGEST_ROLE), body())
+    assert response.status_code == 202
+    summaries = [r.getMessage() for r in caplog.records if r.getMessage().startswith("printer_alert_health ")]
+    assert len(summaries) == 1
+    value = json.loads(summaries[0].split(" ", 1)[1])
+    assert value["records"] == value["pending"] == 1
+    assert value["delivery_pending"] == value["orphaned_active"] == 0
+    assert all(type(v) is int for v in value.values())
+    assert "Low toner" not in summaries[0]
+
+
+def test_telemetry_failure_is_sanitized_and_keeps_push_accepted(live_app, monkeypatch, caplog):
+    def fail(*args):
+        raise RuntimeError("private notification body")
+
+    monkeypatch.setattr(function_app.alerts, "health_summary", fail)
+    response = ingest(bearer(auth.INGEST_ROLE), body())
+    assert response.status_code == 202
+    messages = [r.getMessage() for r in caplog.records]
+    assert "printer alert telemetry unavailable: RuntimeError" in messages
+    assert all("private notification body" not in message for message in messages)

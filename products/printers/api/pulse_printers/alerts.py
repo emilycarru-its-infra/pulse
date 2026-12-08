@@ -264,6 +264,24 @@ def record_alerts(
     return events
 
 
+def health_summary(store: AlertStore, catalog: dict) -> dict[str, int]:
+    """Aggregate delivery state for operators, excluding identities and notification bodies."""
+    current = store.records()
+    identities = {p["id"] for p in catalog.get("printers", [])}
+    counts = {phase: 0 for phase in ("clear", "pending", "open", "recovering", "other")}
+    counts.update(records=len(current), delivery_pending=0, orphaned_active=0,
+                  orphaned_delivery_pending=0)
+    for identity, record in current.items():
+        phase = record.get("phase", "clear")
+        counts[phase if phase in ("clear", "pending", "open", "recovering") else "other"] += 1
+        queued = bool(record.get("delivery_pending"))
+        counts["delivery_pending"] += int(queued)
+        if identity not in identities:
+            counts["orphaned_active"] += int(phase in ("pending", "open", "recovering"))
+            counts["orphaned_delivery_pending"] += int(queued)
+    return counts
+
+
 # --- Reading ------------------------------------------------------------------------------
 
 
