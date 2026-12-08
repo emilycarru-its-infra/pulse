@@ -170,6 +170,13 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
         alert_relay.deliver_pending(sender, alert_store(), catalog(), os.environ.get("PULSE_ALERT_PAGE_URL", ""))
     except Exception as exc:  # noqa: BLE001
         logging.warning("printer alert delivery unavailable: %s", type(exc).__name__)
+    # Observe the post-delivery state with the workload's existing storage identity.
+    # A successful push alone does not establish healthy alert bookkeeping or delivery.
+    try:
+        logging.info("printer_alert_health %s", json.dumps(
+            alerts.health_summary(alert_store(), catalog()), sort_keys=True))
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("printer alert telemetry unavailable: %s", type(exc).__name__)
     return _json(202, result)
 
 

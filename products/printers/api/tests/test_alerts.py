@@ -165,3 +165,26 @@ def test_unchanged_records_are_not_rewritten():
     run(store, {"Office-BW": ("attention", "Paper jam")}, 1)
     run(store, {"Office-BW": ("attention", "Paper jam")}, 2)
     assert store.writes == 1
+
+
+def test_health_summary_counts_active_and_pending_orphans_without_details():
+    from pulse_printers.alerts import MemoryAlertStore, health_summary
+
+    store = MemoryAlertStore()
+    for identity, record in {
+        "current-open": {"phase": "open", "detail": "private fault detail"},
+        "current-clear": {"phase": "clear"},
+        "old-pending": {"phase": "pending"},
+        "old-recovering": {"phase": "recovering", "delivery_pending": {"event": "private body"}},
+        "old-closed": {"phase": "clear", "delivery_pending": {"event": "private recovery"}},
+        "old-unknown": {"phase": "future"},
+    }.items():
+        store.put(identity, record)
+    result = health_summary(store, {"printers": [{"id": "current-open"}, {"id": "current-clear"}]})
+    assert result == {
+        "clear": 2, "pending": 1, "open": 1, "recovering": 1, "other": 1,
+        "records": 6, "delivery_pending": 2, "orphaned_active": 2,
+        "orphaned_delivery_pending": 2,
+    }
+    assert all(type(value) is int for value in result.values())
+    assert health_summary(MemoryAlertStore(), {"printers": []}) == dict.fromkeys(result, 0)
