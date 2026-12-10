@@ -18,6 +18,8 @@ public sealed class Agent
     private DateTimeOffset lastSentAt = DateTimeOffset.MinValue;
     private string? lastSentType;
     private SendResult? lastResult;
+    private SendResult? lastRefusal;
+    private readonly SendHealth health = new();
 
     public async Task RunAsync(CancellationToken cancel)
     {
@@ -27,7 +29,10 @@ public sealed class Agent
 
         last = SessionProbe.Read();
         // A boot event when the computer has just started, a heartbeat when only the agent did.
-        await SendAsync(Environment.TickCount64 < 10 * 60 * 1000 ? "boot" : "heartbeat", last, cancel);
+        if (Environment.TickCount64 < 10 * 60 * 1000)
+            await RetryUnreachable(() => SendAsync("boot", last, cancel), 12, () => Task.Delay(TimeSpan.FromSeconds(5), cancel));
+        else
+            await SendAsync("heartbeat", last, cancel);
         WriteStatus();
 
         using var shutdown = PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => SendShutdown());
@@ -55,7 +60,7 @@ public sealed class Agent
             if (cancel.IsCancellationRequested) break;
             foreach (var type in events) await SendAsync(type, now, cancel);
             if (events.Count == 0 && (forced || DateTimeOffset.UtcNow - lastSentAt >= TimeSpan.FromSeconds(settings.HeartbeatIntervalSeconds)))
-                await SendAsync("heartbeat", now, cancel);
+                await SendAsync("heartbeat", now, cancel, forced);
             last = now;
             WriteStatus();
         }
@@ -67,7 +72,7 @@ public sealed class Agent
     {
         Configure(settings);
         last = SessionProbe.Read();
-        var result = await SendAsync(type, last, cancel);
+        var result = await SendAsync(type, last, cancel, force: true);
         WriteStatus();
         return result;
     }
@@ -84,15 +89,27 @@ public sealed class Agent
             + (string.IsNullOrWhiteSpace(next.IngestKey) ? "" : "; shared key set"));
     }
 
-    private async Task<SendResult> SendAsync(string type, SessionSnapshot session, CancellationToken cancel)
+    private async Task<SendResult> SendAsync(string type, SessionSnapshot session, CancellationToken cancel, bool force = false)
     {
+        if (!force && lastRefusal is not null && health.IsBackingOff(DateTimeOffset.UtcNow))
+        {
+            AgentLog.Debug($"Not sending {type}: paused after the server refused this device");
+            return lastRefusal;
+        }
         var pulse = PulseEvent.Create(type, session, Device.Hostname, Device.Serial, DateTimeOffset.UtcNow, Identity.Version);
         var result = await client!.SendAsync(pulse, cancel);
         lastSentAt = DateTimeOffset.UtcNow;
         lastSentType = type;
         lastResult = result;
-        var line = $"{type}: active={session.Active} locked={session.Locked} idle={session.IdleSeconds}s ({session.IdleSource}) -> {result}";
-        if (result.Ok) AgentLog.Info(line); else AgentLog.Warn(line);
+        var what = $"{type}: active={session.Active} locked={session.Locked} idle={session.IdleSeconds}s ({session.IdleSource})";
+        if (SendHealth.Classify(result) == SendClass.Refused) lastRefusal = result;
+        var verdict = health.Record(result, type, what, DateTimeOffset.UtcNow);
+        switch (verdict.Level)
+        {
+            case LogLevel.Info: AgentLog.Info(verdict.Message); break;
+            case LogLevel.Warn: AgentLog.Warn(verdict.Message); break;
+            default: AgentLog.Error(verdict.Message); break;
+        }
         AgentLog.Debug(pulse.ToJson());
         return result;
     }

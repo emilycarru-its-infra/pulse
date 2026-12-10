@@ -6,6 +6,8 @@ public struct SendResult: Codable, Equatable, Sendable {
     public var type: String
     public var status: Int?
     public var error: String?
+    /// The URLError code behind `error`, when the failure was a transport error.
+    public var errorCode: Int?
     /// The certificate subject presented, when the server asked for one.
     public var identity: String?
 
@@ -57,6 +59,7 @@ public final class Sender: NSObject, URLSessionTaskDelegate, @unchecked Sendable
             if !result.ok { result.error = "The server answered \(result.status.map(String.init) ?? "nothing")" }
         } catch {
             result.error = error.localizedDescription
+            result.errorCode = (error as? URLError)?.code.rawValue
         }
         result.identity = lock.withLock { presented }
         return result
