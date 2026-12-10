@@ -480,3 +480,73 @@ public class ApplySettingsTests
         Assert.Contains("policy", error);
     }
 }
+
+public class SendHealthTests
+{
+    private static readonly DateTimeOffset T0 = new(2027, 1, 4, 9, 0, 0, TimeSpan.Zero);
+    private static readonly SendResult Offline = new(null, "No such host is known.");
+    private static readonly SendResult Accepted = new(202, null);
+    private static readonly SendResult NotASeat = new(403, "{\"error\": \"host is not a seat in the catalog\"}");
+
+    [Fact]
+    public void ClassifiesSends()
+    {
+        Assert.Equal(SendClass.Ok, SendHealth.Classify(Accepted));
+        Assert.Equal(SendClass.Transient, SendHealth.Classify(Offline));
+        Assert.Equal(SendClass.Transient, SendHealth.Classify(new(null, "The operation was canceled.")));
+        Assert.Equal(SendClass.Refused, SendHealth.Classify(NotASeat));
+        Assert.Equal(SendClass.Refused, SendHealth.Classify(new(401, "")));
+        Assert.Equal(SendClass.Refused, SendHealth.Classify(new(null, "The server requires a client certificate")));
+        Assert.Equal(SendClass.Failed, SendHealth.Classify(new(500, "oops")));
+        Assert.Equal(SendClass.Failed, SendHealth.Classify(new(null, "no ingest address is set")));
+    }
+
+    [Fact]
+    public void TransientFailuresEscalateOnlyWhenSustained()
+    {
+        var h = new SendHealth();
+        Assert.Equal(LogLevel.Info, h.Record(Offline, "heartbeat", "w", T0).Level);
+        Assert.Equal(LogLevel.Info, h.Record(Offline, "heartbeat", "w", T0.AddMinutes(1)).Level);
+        Assert.Equal(LogLevel.Warn, h.Record(Offline, "heartbeat", "w", T0.AddMinutes(2)).Level);
+        Assert.Equal(LogLevel.Info, h.Record(Offline, "heartbeat", "w", T0.AddMinutes(3)).Level);
+        var recovered = h.Record(Accepted, "heartbeat", "w", T0.AddMinutes(4));
+        Assert.Equal(LogLevel.Info, recovered.Level);
+        Assert.Contains("recovered", recovered.Message);
+        Assert.DoesNotContain("recovered", h.Record(Accepted, "heartbeat", "w", T0.AddMinutes(5)).Message);
+    }
+
+    [Fact]
+    public void LongOutageWarnsByTime()
+    {
+        var h = new SendHealth();
+        Assert.Equal(LogLevel.Info, h.Record(Offline, "heartbeat", "w", T0).Level);
+        Assert.Equal(LogLevel.Warn, h.Record(Offline, "heartbeat", "w", T0.AddMinutes(31)).Level);
+    }
+
+    [Fact]
+    public void LifecycleFailuresStayInfo()
+    {
+        var h = new SendHealth();
+        foreach (var type in new[] { "shutdown", "boot", "sleep", "wake", "shutdown" })
+            Assert.Equal(LogLevel.Info, h.Record(Offline, type, "w", T0).Level);
+        Assert.Equal(0, h.Failures);
+    }
+
+    [Fact]
+    public void RefusalWarnsOnceThenBacksOff()
+    {
+        var h = new SendHealth();
+        Assert.Equal(LogLevel.Warn, h.Record(NotASeat, "heartbeat", "w", T0).Level);
+        Assert.True(h.IsBackingOff(T0.AddHours(1)));
+        Assert.False(h.IsBackingOff(T0.AddHours(6).AddSeconds(1)));
+        Assert.Equal(LogLevel.Info, h.Record(NotASeat, "heartbeat", "w", T0.AddHours(6).AddSeconds(1)).Level);
+        Assert.True(h.IsBackingOff(T0.AddHours(6).AddSeconds(2)));
+        Assert.Equal(LogLevel.Info, h.Record(Accepted, "heartbeat", "w", T0.AddHours(13)).Level);
+        Assert.False(h.IsBackingOff(T0.AddHours(13).AddSeconds(1)));
+        Assert.Equal(LogLevel.Warn, h.Record(NotASeat, "heartbeat", "w", T0.AddHours(14)).Level);
+    }
+
+    [Fact]
+    public void OtherFailuresStayErrors() =>
+        Assert.Equal(LogLevel.Error, new SendHealth().Record(new(500, "oops"), "heartbeat", "w", T0).Level);
+}

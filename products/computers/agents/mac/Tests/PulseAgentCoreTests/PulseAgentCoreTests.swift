@@ -122,3 +122,70 @@ import Testing
     #expect(!result.ok)
     #expect(sends == 6)
 }
+
+private func failure(_ code: URLError.Code, _ text: String = "The Internet connection appears to be offline.") -> SendResult {
+    SendResult(at: "t", type: "heartbeat", status: nil, error: text, errorCode: code.rawValue)
+}
+private let okResult = SendResult(at: "t", type: "heartbeat", status: 202)
+
+@Test func sendsAreClassified() {
+    #expect(SendHealth.classify(okResult) == .ok)
+    for code in [URLError.Code.notConnectedToInternet, .cannotFindHost, .timedOut, .cancelled, .networkConnectionLost] {
+        #expect(SendHealth.classify(failure(code)) == .transient)
+    }
+    #expect(SendHealth.classify(failure(.clientCertificateRequired)) == .refused)
+    #expect(SendHealth.classify(SendResult(at: "t", type: "heartbeat", status: 403, error: "x")) == .refused)
+    #expect(SendHealth.classify(SendResult(at: "t", type: "heartbeat", status: 401, error: "x")) == .refused)
+    #expect(SendHealth.classify(SendResult(at: "t", type: "heartbeat", status: 500, error: "x")) == .failed)
+    #expect(SendHealth.classify(SendResult(at: "t", type: "heartbeat", status: nil, error: "No ingest URL is set")) == .failed)
+}
+
+@Test func transientFailuresEscalateOnlyWhenSustained() {
+    var h = SendHealth()
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(h.record(failure(.timedOut), kind: .heartbeat, what: "w", at: t0).level == .info)
+    #expect(h.record(failure(.timedOut), kind: .heartbeat, what: "w", at: t0 + 60).level == .info)
+    #expect(h.record(failure(.timedOut), kind: .heartbeat, what: "w", at: t0 + 120).level == .warn)
+    #expect(h.record(failure(.timedOut), kind: .heartbeat, what: "w", at: t0 + 180).level == .info)
+    let recovered = h.record(okResult, kind: .heartbeat, what: "w", at: t0 + 240)
+    #expect(recovered.level == .info)
+    #expect(recovered.message?.contains("recovered") == true)
+    #expect(h.failures == 0)
+    #expect(h.record(okResult, kind: .heartbeat, what: "w", at: t0 + 300).message?.contains("recovered") == false)
+}
+
+@Test func longOutageWarnsByTime() {
+    var h = SendHealth()
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(h.record(failure(.notConnectedToInternet), kind: .heartbeat, what: "w", at: t0).level == .info)
+    #expect(h.record(failure(.notConnectedToInternet), kind: .heartbeat, what: "w", at: t0 + 31 * 60).level == .warn)
+}
+
+@Test func lifecycleFailuresStayInfo() {
+    var h = SendHealth()
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    for kind in [PulseEvent.Kind.shutdown, .boot, .sleep, .wake, .shutdown] {
+        #expect(h.record(failure(.notConnectedToInternet), kind: kind, what: "w", at: t0).level == .info)
+    }
+    #expect(h.failures == 0)
+}
+
+@Test func refusalWarnsOnceThenBacksOff() {
+    var h = SendHealth()
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let refused = SendResult(at: "t", type: "heartbeat", status: 403, error: "not a seat in the catalog")
+    #expect(h.record(refused, kind: .heartbeat, what: "w", at: t0).level == .warn)
+    #expect(h.isBackingOff(at: t0 + 3600))
+    #expect(!h.isBackingOff(at: t0 + 6 * 3600 + 1))
+    #expect(h.record(refused, kind: .heartbeat, what: "w", at: t0 + 6 * 3600 + 1).level == .info)
+    #expect(h.isBackingOff(at: t0 + 6 * 3600 + 2))
+    #expect(h.record(okResult, kind: .heartbeat, what: "w", at: t0 + 13 * 3600).level == .info)
+    #expect(!h.isBackingOff(at: t0 + 13 * 3600 + 1))
+    #expect(h.record(refused, kind: .heartbeat, what: "w", at: t0 + 14 * 3600).level == .warn)
+}
+
+@Test func otherFailuresStayErrors() {
+    var h = SendHealth()
+    let r = SendResult(at: "t", type: "heartbeat", status: 500, error: "The server answered 500")
+    #expect(h.record(r, kind: .heartbeat, what: "w", at: Date()).level == .error)
+}
