@@ -68,6 +68,12 @@ hold the ids a device's certificates carry (an Intune or Entra device id). Those
 the seat's `deviceIds`, which the ingest service uses to tie a certificate to a seat. Any inventory serving the same
 API can use it unchanged.
 
+`ledgine` reads Ledgine's flat item feed (`GET /items/feed`) with a bearer token. `url` is the API
+origin, and `[inventory.fields]` takes `domain` (the Ledgine inventory domain, default `its`) and
+`device_id_fields`, which names the management ids by their Ledgine source (`intune`, `entra`); the
+Snipe-IT labels `Intune ID` and `Entra ID` are accepted for those two. Hostname, platform, fleet and
+catalog are fields of the feed, so the Snipe-IT custom-field names are ignored.
+
 ## History export
 
 Each product keeps every event it receives in an append-only table and serves it to the
