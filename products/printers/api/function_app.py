@@ -149,6 +149,14 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
     except live.ContractError as e:
         return _json(400, {"error": str(e)})
     result = live.record_push(store(), matcher(), entries)
+    try:
+        stale = timedelta(seconds=int(os.environ.get("PULSE_STALE_SECONDS") or live.STALE.total_seconds()))
+        logging.info("printer_health_coverage %s", json.dumps({
+            "ingest": result,
+            "coverage": live.coverage(store(), catalog(), stale=stale),
+        }, sort_keys=True))
+    except Exception as exc:  # Telemetry must not prevent health delivery.
+        logging.warning("printer coverage telemetry unavailable: %s", type(exc).__name__)
     sender = None
     try:
         sender = relay()

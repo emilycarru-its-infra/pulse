@@ -86,6 +86,16 @@ def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def test_coverage_failure_keeps_ingestion_accepted(live_app, monkeypatch, caplog):
+    def fail(*args, **kwargs):
+        raise RuntimeError("private diagnostic must not appear")
+    monkeypatch.setattr(live, "coverage", fail)
+    response = ingest(bearer(auth.INGEST_ROLE), body())
+    assert response.status_code == 202
+    assert "printer coverage telemetry unavailable: RuntimeError" in caplog.text
+    assert "private diagnostic" not in caplog.text
+
+
 def body():
     return {"contract": live.CONTRACT, "generated_at": now_iso(), "source": "data-platform", "printers": [
         {"key": {"print_queue": "PRINTSRV\\Lab-BW"}, "state": "attention", "detail": "Low toner (0%)",

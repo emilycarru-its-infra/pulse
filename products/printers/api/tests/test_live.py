@@ -133,3 +133,26 @@ def test_live_summary_says_when_nothing_reports():
     store, _ = stored(entry("Lab-Colour"), entry("Office-BW", "offline"))
     s = PrintersService(CATALOG, source=live.LiveSource(store)).summary(NOW)
     assert s["line"] == "1 of 3 printers available, 1 need help, 1 not reporting"
+
+
+def test_coverage_counts_faults_as_known_and_separates_missing_from_expired():
+    store, _ = stored(entry("Lab-Colour", "offline"), entry("Office-BW", "unknown"))
+    report = live.coverage(store, CATALOG, NOW)
+    assert report["total"] == 3 and report["known"] == 1
+    assert report["states"]["offline"] == 1
+    assert report["unreported_ids"] == ["quiet"]
+    assert report["unknown_ids"] == ["office"]
+    assert report["stale_ids"] == []
+    expired = live.coverage(store, CATALOG, NOW + timedelta(seconds=31), timedelta(seconds=30))
+    assert expired["known"] == 0
+    assert expired["stale_ids"] == ["lab", "office"]
+    assert expired["unknown_ids"] == []
+
+
+def test_coverage_shared_queue_cannot_create_physical_coverage():
+    catalog = {"printers": [{"id": "a", "queues": ["Release"]},
+                            {"id": "b", "queues": ["Release"]}]}
+    store = live.MemoryStore()
+    result = live.record_push(store, live.Matcher(catalog), live.parse_push(push([entry("Release")]), NOW))
+    assert result["ambiguous"] == 1
+    assert live.coverage(store, catalog, NOW)["unreported_ids"] == ["a", "b"]
