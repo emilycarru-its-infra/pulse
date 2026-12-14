@@ -361,3 +361,28 @@ class LiveSource:
             "state": PAGE_STATE.get(worst["state"], worst["state"]),
             "detail": worst.get("detail"),
         }
+
+
+def coverage(store: Store, catalog: dict, now: datetime | None = None,
+             stale: timedelta = STALE) -> dict:
+    """Observe physical coverage with the page's rules, without sample fallback.
+
+    Missing identifiers are catalog ids only; no queue, endpoint, job or person data.
+    A fresh offline/fault report counts as known, while a fresh unknown does not.
+    """
+    now = now or datetime.now(timezone.utc)
+    source = LiveSource(store, stale)
+    counts = {state: 0 for state in ("ready", "printing", "attention", "error", "offline", "unknown")}
+    missing = {kind: [] for kind in ("unreported", "stale", "unknown")}
+    printers = catalog.get("printers", [])
+    for printer in printers:
+        report = source(printer, now)
+        counts[report["state"]] += 1
+        if report["lastSeen"] is None:
+            missing["unreported"].append(printer["id"])
+        elif report["stale"]:
+            missing["stale"].append(printer["id"])
+        elif report["state"] == "unknown":
+            missing["unknown"].append(printer["id"])
+    return {"total": len(printers), "known": len(printers) - counts["unknown"],
+            "states": counts, **{key + "_ids": sorted(ids) for key, ids in missing.items()}}
