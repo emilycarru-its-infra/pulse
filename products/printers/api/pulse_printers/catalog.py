@@ -17,7 +17,7 @@ print queues and the audience, and the floorplan index the computers catalog use
     audience_field = "Catalog"               # mapped through [audiences]
 
     [audiences]
-    Curriculum = "students"
+    Curriculum = "public"
     Staff = "staff"
 
     [plans]
@@ -84,6 +84,8 @@ def printers_from_rows(rows, site: dict, plans: Plans) -> list[dict]:
         audience = audiences.get(
             _custom(row, fields.get("audience_field", "Catalog")), "staff"
         )
+        if audience == "students":
+            audience = "public"
         code = plans.room_code(location)
         geo = plans.geometry(code)
         pid = _slug(name)

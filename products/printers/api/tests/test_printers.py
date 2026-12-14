@@ -36,7 +36,7 @@ def test_catalog_keeps_printers_in_service_with_kind_audience_and_place():
     names = {p["name"]: p for p in c["printers"]}
     assert set(names) == {"Lab Colour", "Office BW", "Photo Inkjet"}
     lab = names["Lab Colour"]
-    assert lab["colour"] and not lab["inkjet"] and lab["audience"] == "students"
+    assert lab["colour"] and not lab["inkjet"] and lab["audience"] == "public"
     assert lab["queues"] == ["one", "two"] and lab["floor"] == "1" and (lab["x"], lab["y"]) == (500.0, 250.0)
     assert names["Photo Inkjet"]["inkjet"] and names["Photo Inkjet"]["colour"]
     office = names["Office BW"]
