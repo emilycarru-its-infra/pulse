@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+from copy import deepcopy
+import json
 
 import pytest
 
@@ -156,3 +158,23 @@ def test_coverage_shared_queue_cannot_create_physical_coverage():
     result = live.record_push(store, live.Matcher(catalog), live.parse_push(push([entry("Release")]), NOW))
     assert result["ambiguous"] == 1
     assert live.coverage(store, catalog, NOW)["unreported_ids"] == ["a", "b"]
+
+
+def test_private_health_routes_preserve_install_queues_and_never_reach_browser():
+    catalog = deepcopy(CATALOG)
+    catalog["printers"][0]["healthQueues"] = ["monitor\\private-route"]
+    matcher = live.Matcher(catalog)
+    assert matcher.match("monitor\\private-route") == "lab"
+    assert matcher.match("PRINTSRV\\Lab-Colour") is None
+    response = PrintersService(catalog, source=live.LiveSource(live.MemoryStore())).status(NOW)
+    assert "private-route" not in json.dumps(response)
+    assert "healthQueues" not in json.dumps(response)
+    printer = next(p for p in response["printers"] if p["id"] == "lab")
+    assert printer["queues"] == CATALOG["printers"][0]["queues"]
+
+
+def test_empty_health_routes_cannot_fall_back_to_shared_install_queues():
+    matcher = live.Matcher({"printers": [{"id": "p", "queues": ["Release"], "healthQueues": []}]})
+    assert matcher.match("server\\Release") is None
+    with pytest.raises(ValueError):
+        live.health_queues({"healthQueues": "not-a-list"})

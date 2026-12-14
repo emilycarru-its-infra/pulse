@@ -96,15 +96,29 @@ def queue_key(text: Any) -> str | None:
     return f"{server}\\{name}" if server else name
 
 
+def health_queues(printer: dict) -> list[str]:
+    """Private monitoring routes may differ from the user's installation queues.
+
+    An explicit empty list is authoritative. Older catalogs retain their existing
+    matching behavior when the separate field is absent.
+    """
+    if "healthQueues" not in printer:
+        return printer.get("queues") or []
+    queues = printer["healthQueues"]
+    if not isinstance(queues, list) or any(not isinstance(q, str) for q in queues):
+        raise ValueError("healthQueues must be a list of queue identities")
+    return queues
+
+
 class Matcher:
-    """Finds the catalog printer a print queue belongs to, from each printer's `queues`."""
+    """Resolve physical health without treating shared installation routes as identity."""
 
     def __init__(self, catalog: dict):
         self.routes: dict[tuple[str, str], set[str]] = {}
         self.names: dict[str, set[str]] = {}
         self.legacy: set[str] = set()
         for printer in catalog.get("printers", []):
-            for q in printer.get("queues") or []:
+            for q in health_queues(printer):
                 route = queue_route(q)
                 if route is None:
                     continue
