@@ -1,0 +1,87 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+class Element {
+  constructor(tag) {
+    this.tag = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.events = {}; this.style = {};
+    this.classList = {add: (...names) => this.className = [this.className, ...names].filter(Boolean).join(' '), toggle() {}};
+  }
+  setAttribute(key, value) { this.attributes[key] = value; if (key === 'class') this.className = value; }
+  get textContent() { return (this.text || '') + this.children.map(c => c.textContent).join(''); }
+  set textContent(value) { this.text = String(value); this.children = []; }
+  set innerHTML(value) {
+    this.children = []; this.text = value.replace(/<[^>]*>/g, '');
+    if (value.includes('class="ptag')) {
+      this.text = ''; this.children = ['ptag', 'pname', 'meta', 'what', 'levels', 'stats'].map(name => {
+        const child = new Element('div'); child.className = name; return child;
+      });
+    }
+  }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.text = ''; this.children = children; }
+  addEventListener(name, callback) { this.events[name] = callback; }
+  querySelector(selector) {
+    const classes = selector.split('.').filter(Boolean);
+    return this.children.find(c => classes.every(name => (c.className || '').split(' ').includes(name)))
+      || this.children.map(c => c.querySelector(selector)).find(Boolean) || null;
+  }
+}
+function page(hash = '', phone = false) {
+  const nodes = Object.fromEntries(['map', 'content', 'floor-overview'].map(id => [id, new Element('div')]));
+  const context = vm.createContext({URLSearchParams, location: {hash, href: 'https://example.test/' + hash},
+    window: {matchMedia: () => ({matches: phone, addEventListener() {}}), addEventListener() {}},
+    document: {getElementById: id => nodes[id], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => []},
+    Pulse: {viewport: () => ({k: 1}), copyLink: () => new Element('button'), linkURL: values => {
+      const params = new URLSearchParams(Object.entries(values).filter(([,v]) => v != null && v !== ''));
+      return 'https://example.test/#' + params;
+    }},
+  });
+  const source = readFileSync(path.join(__dirname, '../../../web/printers.js'), 'utf8');
+  vm.runInContext(source.split('document.getElementById("floors").addEventListener')[0], context);
+  const run = source => vm.runInContext(source, context);
+  run(`state.status = {floors: [1,2,3,4].map(i => ({id:String(i),name:'Floor '+i,width:2000,height:1000,plan:'plan.svg'})),
+    printers: [{id:'printer-a',name:'Library printer',model:'Example printer',audience:'students',floor:'2',room:'R201',location:'R201',x:500,y:400,state:'ready',queues:['private-release-route']},
+      {id:'printer-b',name:'Second printer',model:'Example printer',audience:'public',floor:'2',room:'R201',location:'R201',x:500,y:400,state:'attention',detail:'Paper jam'},
+      {id:'other',name:'Remote printer',model:'Example printer',audience:'public',floor:null,room:'Remote',location:'Remote',state:'unknown'}]};`);
+  return {run,nodes};
+}
+test('empty and legacy audience links become the public overview on desktop and phone', () => {
+  for (const phone of [false,true]) for (const hash of ['', '#view=map&audience=students']) {
+    const {run} = page(hash, phone); run('readView()');
+    assert.equal(run('state.audience'), 'public'); assert.equal(run('state.floor'), null); assert.equal(run('state.mode'), 'map');
+    assert.equal(run('printerURL()'), 'https://example.test/#view=map&audience=public');
+  }
+});
+test('explicit floor and staff/all links retain their scope', () => {
+  for (const audience of ['staff','all']) {
+    const {run} = page('#view=list&floor=2&audience='+audience); run('readView()');
+    assert.equal(run('state.mode'), 'list'); assert.equal(run('state.floor'), '2'); assert.equal(run('state.audience'), audience);
+  }
+});
+test('overview keeps all four floors, combines room markers and retains unmapped locations', () => {
+  const {run,nodes} = page(); run('renderOverview()');
+  const cards = nodes['floor-overview'].children;
+  assert.equal(cards.filter(c => c.className === 'floor-card').length, 4);
+  assert.match(cards[1].textContent, /1 of 2 ready/); assert.match(cards[1].textContent, /needs attention/);
+  const marker = cards[1].children[1].children.find(c => c.className?.includes('overview-marker'));
+  assert.match(marker.className, /attention/); assert.equal(marker.attributes.role, 'button'); assert.equal(marker.attributes.tabindex, 0);
+  assert.equal(cards.at(-1).className, 'unmapped-locations'); assert.match(cards.at(-1).textContent, /Remote/);
+});
+test('printer details hide queue identifiers and explicitly identify missing measurements', () => {
+  const {run} = page();
+  const row = run('printerRow(state.status.printers[0])');
+  assert.doesNotMatch(row.textContent, /private-release-route|Students|\bINK\b|\bCLR\b|\bBW\b/);
+  assert.match(row.textContent, /Public/); assert.match(row.textContent, /Toner: not reported/); assert.match(row.textContent, /Paper: not reported/);
+});
+test('missing or invalid measurements never become a percentage or a healthy full bar', () => {
+  const {run} = page();
+  for (const level of ['null', '-1', '101', '"75"', 'NaN']) {
+    const row = run(`level({name:'Black',level:${level}})`);
+    assert.equal(row.textContent, 'Black: Not reported'); assert.equal(row.children.length, 1);
+  }
+  const empty = run("level({name:'Tray 1',level:0,paper:true})");
+  assert.equal(empty.textContent, 'Tray 1: 0%'); assert.equal(empty.children[1].children[0].className, 'out');
+});

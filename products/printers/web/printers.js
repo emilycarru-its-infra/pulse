@@ -3,11 +3,12 @@ const WORD = { ready: "Ready", printing: "Printing", attention: "Needs attention
   offline: "Not responding", unknown: "No recent report" };
 const ORDER = ["ready", "printing", "attention", "error", "offline", "unknown"];
 // States that are a problem worth sorting first: a printer stopped, gone, or not heard from.
-const TROUBLE = ["error", "offline", "unknown"];
+const TROUBLE = ["error", "offline", "attention", "unknown"];
+const SEVERITY = { ready: 0, printing: 1, unknown: 2, attention: 3, offline: 4, error: 5 };
 const WORKING = new Set(["ready", "printing"]);
 const SIZE = 44; // a printer's square on the plan, in plan pixels
 
-const state = { floor: null, audience: "all", mode: "map", picked: null, printer: null, hover: null, status: null, drawn: null };
+const state = { floor: null, audience: "public", mode: "map", picked: null, printer: null, hover: null, status: null, drawn: null };
 const phone = window.matchMedia("(max-width: 700px)");
 const svg = document.getElementById("map");
 const content = document.getElementById("content");
@@ -21,9 +22,10 @@ const vp = Pulse.viewport(svg, content, {
 
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 const tintPlan = () => {
-  const plan = content.querySelector(".plan");
-  if (dark.matches) plan?.setAttribute("filter", "url(#plan-light)");
-  else plan?.removeAttribute("filter");
+  for (const plan of document.querySelectorAll(".floormap .plan")) {
+    if (dark.matches) plan.setAttribute("filter", `url(#${plan.dataset.lightFilter || "plan-light"})`);
+    else plan.removeAttribute("filter");
+  }
 };
 dark.addEventListener("change", tintPlan);
 phone.addEventListener("change", () => { state.drawn = null; render(); });
@@ -34,9 +36,14 @@ const el = (name, attrs = {}, parent) => {
   parent?.append(node);
   return node;
 };
-const shown = (p) => state.audience === "all" || p.audience === state.audience;
-// The short label on a printer's square: what it prints.
-const kindOf = (p) => (p.inkjet ? "INK" : p.colour ? "CLR" : "BW");
+const audienceOf = (p) => p.audience === "students" ? "public" : p.audience;
+const shown = (p) => state.audience === "all" || audienceOf(p) === state.audience;
+const PRINTER_PATH = "M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM17 12h2";
+const printerIcon = () => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PRINTER_PATH}"/></svg>`;
+function drawPrinterIcon(parent, size) {
+  const icon = el("svg", { x: -size / 2, y: -size / 2, width: size, height: size, viewBox: "0 0 24 24", class: "printer-symbol", "aria-hidden": "true" }, parent);
+  el("path", { d: PRINTER_PATH }, icon);
+}
 const kindWord = (p) => (p.inkjet ? "Large-format inkjet" : p.colour ? "Colour laser" : "Black-and-white laser");
 // A room's name from the inventory location ("R101 - Print Room" is "Print Room").
 const placeName = (p) => p.location.replace(/^\S+\s*-\s*/, "").trim() || p.location;
@@ -58,7 +65,7 @@ const countsLine = (c) => ["printing", "attention", "error", "offline", "unknown
   .filter((k) => c[k]).map((k) => `<b>${c[k]}</b> ${WORD[k].toLowerCase()}`).join(" · ") || "Every printer is ready";
 
 function printerURL(extra = {}) {
-  return Pulse.linkURL({ view: state.mode, floor: state.floor, room: state.picked, printer: state.printer, audience: state.audience === "all" ? "" : state.audience, ...extra }, true);
+  return Pulse.linkURL({ view: state.mode, floor: state.floor, room: state.picked, printer: state.printer, audience: state.audience, ...extra }, true);
 }
 function recordView(push = true) {
   const url = printerURL();
@@ -66,9 +73,10 @@ function recordView(push = true) {
 }
 function readView() {
   const params = new URLSearchParams(location.hash.slice(1));
-  state.mode = params.get("view") === "list" ? "list" : params.get("view") === "map" || params.has("room") ? "map" : phone.matches ? "list" : "map";
+  state.mode = params.get("view") === "list" ? "list" : "map";
   state.floor = params.get("floor"); state.picked = params.get("room"); state.printer = params.get("printer");
-  state.audience = ["students", "staff"].includes(params.get("audience")) ? params.get("audience") : "all";
+  const audience = params.get("audience") === "students" ? "public" : params.get("audience");
+  state.audience = ["public", "staff", "all"].includes(audience) ? audience : "public";
   state.drawn = null;
   for (const [id, value] of [["mode", state.mode], ["audience", state.audience]]) for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", String(b.dataset.v === value));
 }
@@ -78,12 +86,12 @@ window.addEventListener("hashchange", () => { if (location.href !== printerURL()
 function renderFloors() {
   const tabs = document.getElementById("floors");
   const all = rooms();
-  tabs.replaceChildren(...state.status.floors.map((f) => {
-    const ps = all.filter((r) => r.floor === f.id).flatMap((r) => r.printers);
+  tabs.replaceChildren(...[{ id: null, name: "All floors" }, ...state.status.floors].map((f) => {
+    const ps = all.filter((r) => !f.id || r.floor === f.id).flatMap((r) => r.printers);
     const b = document.createElement("button");
     b.type = "button";
     b.role = "tab";
-    b.dataset.id = f.id;
+    b.dataset.id = f.id ?? "";
     b.setAttribute("aria-selected", String(f.id === state.floor));
     const name = f.name.replace(/ Floor$/, '<span class="word"> Floor</span>');
     b.innerHTML = `${name}<small>${working(ps)}<span class="tight"> ready</span><span class="word"> of ${ps.length}</span></small>`;
@@ -101,6 +109,69 @@ function layout(room) {
     x: p.x + ((i % cols) - (cols - 1) / 2) * gap,
     y: p.y + Math.floor(i / cols) * gap,
   }));
+}
+
+function renderOverview() {
+  const root = document.getElementById("floor-overview");
+  const all = rooms();
+  const cards = state.status.floors.map((floor) => {
+    const floorRooms = all.filter((r) => r.floor === floor.id);
+    const printers = floorRooms.flatMap((r) => r.printers);
+    const card = document.createElement("article"); card.className = "floor-card";
+    const head = document.createElement("button"); head.type = "button"; head.className = "floor-card-head";
+    const title = document.createElement("h2"); title.textContent = floor.name;
+    const summary = document.createElement("span"); summary.textContent = `${working(printers)} of ${printers.length} ready`;
+    head.append(title, summary); head.onclick = () => setFloor(floor.id); card.append(head);
+    const map = el("svg", { viewBox: `0 0 ${floor.width} ${floor.height}`, class: "floormap overview-plan", role: "group", "aria-label": `${floor.name} printer locations` });
+    const defs = el("defs", {}, map);
+    const lightFilter = `overview-plan-light-${floor.id}`;
+    el("feColorMatrix", { type: "matrix", values: "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0" }, el("filter", { id: lightFilter, "color-interpolation-filters": "sRGB" }, defs));
+    for (const [kind, cls] of [["attention", "hatch"], ["printing", "hatch-ok"]]) {
+      const pattern = el("pattern", { id: `overview-${kind}-${floor.id}`, width: 8, height: 8, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+      el("rect", { width: 8, height: 8, class: `${cls}-bg` }, pattern);
+      el("rect", { width: 4, height: 8, class: `${cls}-fg` }, pattern);
+    }
+    const image = el("image", { href: `catalog/${floor.plan}`, width: floor.width, height: floor.height, class: "plan", "data-light-filter": lightFilter }, map);
+    if (dark.matches) image.setAttribute("filter", `url(#${lightFilter})`);
+    const size = floor.width * 0.033;
+    for (const room of floorRooms) {
+      const spot = room.printers.find((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (!spot) continue;
+      const worst = [...room.printers].sort((a, b) => SEVERITY[b.state] - SEVERITY[a.state])[0];
+      const marker = el("g", { transform: `translate(${spot.x},${spot.y})`, class: `overview-marker ${worst.state}`, tabindex: 0, role: "button",
+        "aria-label": `${room.name}: ${working(room.printers)} of ${room.printers.length} ready. Open room details.` }, map);
+      el("title", {}, marker).textContent = `${room.name}: ${working(room.printers)} of ${room.printers.length} ready`;
+      const shape = el("rect", { x: -size / 2, y: -size / 2, width: size, height: size, rx: size * 0.14, class: `printer ${worst.state}` }, marker);
+      if (["attention", "printing"].includes(worst.state)) shape.style.fill = `url(#overview-${worst.state}-${floor.id})`;
+      drawPrinterIcon(marker, size * 0.65);
+      if (room.printers.length > 1) {
+        el("circle", { cx: size * 0.42, cy: -size * 0.42, r: size * 0.25, class: "overview-count" }, marker);
+        el("text", { x: size * 0.42, y: -size * 0.42, "font-size": size * 0.3, class: "overview-count-label" }, marker).textContent = room.printers.length;
+      }
+      el("text", { x: 0, y: size * 0.85, "font-size": size * 0.34, class: "overview-room-label" }, marker).textContent = room.room;
+      const open = () => { setFloor(floor.id); pick(room.id); };
+      marker.addEventListener("click", open);
+      marker.addEventListener("keydown", (event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); open(); } });
+    }
+    card.append(map);
+    const faults = countsOf(printers);
+    const status = document.createElement("p"); status.className = "floor-card-status";
+    status.innerHTML = printers.length ? countsLine(faults) : "No printers for this audience";
+    card.append(status);
+    return card;
+  });
+  const unmapped = all.filter((room) => !room.floor || !room.printers.some((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  if (unmapped.length) {
+    const other = document.createElement("section"); other.className = "unmapped-locations";
+    const heading = document.createElement("h2"); heading.textContent = "Other locations"; other.append(heading);
+    for (const room of unmapped) {
+      const button = document.createElement("button"); button.type = "button";
+      button.textContent = `${room.name} · ${working(room.printers)} of ${room.printers.length} ready`;
+      button.onclick = () => pick(room.id, null, false); other.append(button);
+    }
+    cards.push(other);
+  }
+  root.replaceChildren(...cards);
 }
 
 function drawFloor() {
@@ -137,7 +208,7 @@ function drawFloor() {
         "aria-label": `${p.name}, room ${p.room}: ${WORD[p.state]}` }, g);
       const sq = el("rect", { x: -SIZE / 2, y: -SIZE / 2, width: SIZE, height: SIZE, rx: 5, class: `printer ${p.state}` }, one);
       el("title", {}, sq).textContent = `${p.name}: ${WORD[p.state]}${p.detail && p.detail !== WORD[p.state] ? ` (${p.detail})` : ""}`;
-      el("text", { y: 0.5, class: `num ${p.state}`, "font-size": SIZE * 0.3 }, one).textContent = kindOf(p);
+      drawPrinterIcon(one, SIZE * 0.66);
     }
     const xs = spots.map((s) => s.x), ys = spots.map((s) => s.y);
     const bx = Math.min(...xs) - SIZE / 2 - pad, by = Math.min(...ys) - SIZE / 2 - pad - 4;
@@ -192,43 +263,55 @@ function homeFor(floor) {
   return { x: x0 - m, y: y0 - m, w: x1 - x0 + m * 2, h: y1 - y0 + m * 2 };
 }
 
-// One printer: its state and what is wrong, then supplies, paper and the queues it serves.
+// Printer details keep installation identities out of the public presentation.
 function printerRow(p) {
   const row = document.createElement("div");
   row.className = `printer-row${state.printer === p.id ? " picked" : ""}`;
   row.dataset.printer = p.id;
   row.innerHTML = `<span class="ptag ${p.state}"></span><div class="body">
       <p class="pname"></p><p class="meta"></p><p class="what ${p.state}"></p>
-      <div class="levels"></div><p class="meta stats"></p><p class="queues"></p></div>`;
-  row.querySelector(".ptag").textContent = kindOf(p);
+      <div class="levels"></div><p class="meta stats"></p></div>`;
+  row.querySelector(".ptag").innerHTML = printerIcon();
   row.querySelector(".ptag").setAttribute("aria-hidden", "true");
   const title = row.querySelector(".pname"); title.textContent = p.name;
   title.classList.add("share-heading", "share-scope");
   const room = rooms().find((r) => r.printers.some((item) => item.id === p.id));
   title.append(Pulse.copyLink(() => printerURL({ view: room?.floor ? "map" : "list", floor: room?.floor, room: room?.id, printer: p.id }), p.name));
-  row.querySelector(".meta").textContent = `${p.model} · ${kindWord(p)} · ${p.audience === "students" ? "Students" : "Staff"}`;
+  row.querySelector(".meta").textContent = `${p.model} · ${kindWord(p)} · ${audienceOf(p) === "public" ? "Public" : "Staff"}`;
   const what = row.querySelector(".what");
   what.textContent = p.detail && p.detail !== WORD[p.state] ? `${WORD[p.state]}: ${p.detail}` : WORD[p.state];
   if ((p.state === "offline" || p.state === "unknown") && p.lastSeen) what.textContent += `, last heard ${Pulse.ago(p.lastSeen)}`;
-  // The live source may not know supplies, paper or counts; leave out what is missing.
+  // Missing measurements are visible, never presented as full or healthy.
   const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true }))];
   row.querySelector(".levels").replaceChildren(...levels.map(level));
-  row.querySelector(".levels").hidden = !levels.length;
+  for (const [values, label] of [[p.supplies, p.inkjet ? "Ink" : "Toner"], [p.trays, "Paper"]]) {
+    if (!values?.length) {
+      const missing = document.createElement("p"); missing.className = "level-unavailable";
+      missing.textContent = `${label}: not reported`;
+      row.querySelector(".levels").append(missing);
+    }
+  }
   const stats = [[p.queue, "waiting"], [p.jobsToday, "jobs today"], [p.pagesToday, "pages today"]]
     .filter(([n]) => n != null).map(([n, words]) => `<b>${n}</b> ${words}`);
   row.querySelector(".stats").innerHTML = stats.join(" · ");
   row.querySelector(".stats").hidden = !stats.length;
-  row.querySelector(".queues").textContent = (p.queues ?? []).join(" · ");
   return row;
 }
 
 function level(s) {
   const div = document.createElement("div");
   div.className = "level";
-  const cls = s.level <= 0 ? "out" : s.level <= 12 ? "low" : s.paper ? "" : `k-${s.name.toLowerCase().replace(/^(photo|matte) /, "")}`;
-  div.innerHTML = `<span><span class="lname"></span> <b>${s.level}%</b></span><span class="bar"><span class="${cls}" style="width:${Math.max(0, s.level)}%"></span></span>`;
-  div.querySelector(".lname").textContent = s.name;
-  div.title = `${s.name}: ${s.level}%`;
+  const known = typeof s.level === "number" && Number.isFinite(s.level) && s.level >= 0 && s.level <= 100;
+  const name = String(s.name ?? (s.paper ? "Paper" : "Supply"));
+  const value = known ? `${s.level}%` : "Not reported";
+  const label = document.createElement("span"); label.textContent = `${name}: ${value}`; div.append(label);
+  if (known) {
+    const channel = name.toLowerCase().replace(/^(photo|matte) /, "");
+    const cls = s.level === 0 ? "out" : s.level <= 12 ? "low" : !s.paper && ["black", "cyan", "magenta", "yellow", "grey"].includes(channel) ? `k-${channel}` : "";
+    const bar = document.createElement("span"); bar.className = "bar";
+    const fill = document.createElement("span"); fill.className = cls; fill.style.width = `${s.level}%`; bar.append(fill); div.append(bar);
+  }
+  div.title = `${name}: ${value}`;
   return div;
 }
 
@@ -294,16 +377,19 @@ function render() {
   if (!state.status) return;
   document.getElementById("mock").hidden = !state.status.sample;
   const known = state.status.floors.some((f) => f.id === state.floor);
-  if (state.mode === "map" && !known) state.floor = state.status.floors[0]?.id ?? null;
-  else if (state.floor && !known) state.floor = null;
+  if (state.floor && !known) state.floor = null;
   renderFloors();
   const all = rooms().flatMap((r) => r.printers);
   document.getElementById("total").innerHTML =
     `<b>${working(all)}</b> ready<span class="word"> of ${all.length} on campus</span>`;
-  document.getElementById("map-view").hidden = state.mode !== "map";
+  const overview = state.mode === "map" && !state.floor;
+  document.getElementById("floor-overview").hidden = !overview;
+  document.getElementById("map-view").hidden = state.mode !== "map" || overview;
+  document.querySelector(".zoom").hidden = state.mode !== "map" || overview;
   document.getElementById("list-view").hidden = state.mode !== "list";
-  document.getElementById("hint").hidden = state.mode !== "map";
-  if (state.mode === "map") drawFloor();
+  document.getElementById("hint").hidden = state.mode !== "map" || overview;
+  if (overview) renderOverview();
+  else if (state.mode === "map") drawFloor();
   else renderList();
   renderDrawer();
 }
@@ -343,6 +429,7 @@ function pick(id, printer = null, zoom = true, record = true) {
 }
 
 function setFloor(id) {
+  id = id || null;
   if (id === state.floor) {
     if (state.mode !== "list") return;
     id = null;
@@ -361,15 +448,15 @@ document.getElementById("floors").addEventListener("click", (e) => {
 });
 document.getElementById("floors").addEventListener("keydown", (e) => {
   if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-  const ids = state.status.floors.map((f) => f.id);
+  const ids = [null, ...state.status.floors.map((f) => f.id)];
   const i = ids.indexOf(state.floor) + (e.key === "ArrowRight" ? 1 : -1);
-  if (ids[i]) { setFloor(ids[i]); document.querySelector(`#floors [data-id="${ids[i]}"]`)?.focus(); }
+  if (i >= 0 && i < ids.length) { setFloor(ids[i]); document.querySelector(`#floors [data-id="${ids[i] ?? ""}"]`)?.focus(); }
 });
 for (const [id, key] of [["audience", "audience"], ["mode", "mode"]]) {
   document.getElementById(id).addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    // Students and Staff filter; pressing the one already on shows every printer again.
+    // Pressing the selected audience shows every printer; the URL records that explicitly.
     const off = key === "audience" && state.audience === b.dataset.v;
     state[key] = off ? "all" : b.dataset.v;
     for (const x of e.currentTarget.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b && !off));

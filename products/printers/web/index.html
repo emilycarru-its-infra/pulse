@@ -26,7 +26,7 @@
           <button type="button" data-v="list" aria-pressed="false">List</button>
         </div>
         <div class="segmented" role="group" aria-label="Who prints there" id="audience">
-          <button type="button" data-v="students" aria-pressed="false">Students</button>
+          <button type="button" data-v="public" aria-pressed="true">Public</button>
           <button type="button" data-v="staff" aria-pressed="false">Staff</button>
         </div>
       </div>
@@ -44,6 +44,7 @@
     </div>
 
     <div class="stage">
+      <section class="floor-overview" id="floor-overview" aria-label="All floors" hidden></section>
       <div class="canvas-wrap" id="map-view">
         <svg id="map" class="floormap" role="application" tabindex="0"
              aria-label="Floor plan. Drag to pan, pinch or hold Command and scroll to zoom. Pick a printer for its details.">

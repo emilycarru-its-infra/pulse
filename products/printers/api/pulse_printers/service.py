@@ -171,7 +171,9 @@ class PrintersService:
     def status(self, now: datetime | None = None) -> dict:
         now = now or datetime.now(timezone.utc)
         printers = [
-            {**{k: p[k] for k in CATALOG_FIELDS if k in p}, **self.source(p, now)}
+            {**{k: p[k] for k in CATALOG_FIELDS if k in p},
+             "audience": "public" if p.get("audience") == "students" else p.get("audience"),
+             **self.source(p, now)}
             for p in self.catalog["printers"]
         ]
         counts = dict.fromkeys(STATES, 0)
