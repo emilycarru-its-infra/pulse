@@ -34,6 +34,10 @@ MAX_PRINTERS = 5000
 MAX_QUEUE = 256
 MAX_DETAIL = 200
 MAX_COUNT = 10_000_000
+# Supplies are measured independently from queue health. A repeated health push
+# must not make yesterday's cartridge or tray reading appear newly observed.
+MEASUREMENT_STALE = timedelta(hours=24)
+MAX_LEVELS = 32
 
 
 class ContractError(ValueError):
@@ -210,17 +214,36 @@ def parse_push(body: Any, now: datetime | None = None) -> list[dict]:
                     f"{where}.checked_at must be an ISO 8601 time or null"
                 )
             at = min(at, now + SKEW)
-        out.append(
-            {
-                "print_queue": queue.strip(),
-                "state": p["state"],
-                "detail": detail.strip()[:MAX_DETAIL] or None if detail else None,
-                "held_jobs": _count(p.get("held_jobs"), f"{where}.held_jobs"),
-                "jobs_today": _count(p.get("jobs_today"), f"{where}.jobs_today"),
-                "pages_today": _count(p.get("pages_today"), f"{where}.pages_today"),
-                "checked_at": _iso(at),
-            }
-        )
+        normalized = {
+            "print_queue": queue.strip(),
+            "state": p["state"],
+            "detail": detail.strip()[:MAX_DETAIL] or None if detail else None,
+            "held_jobs": _count(p.get("held_jobs"), f"{where}.held_jobs"),
+            "jobs_today": _count(p.get("jobs_today"), f"{where}.jobs_today"),
+            "pages_today": _count(p.get("pages_today"), f"{where}.pages_today"),
+            "checked_at": _iso(at),
+        }
+        for field in ("supplies", "trays"):
+            values = p.get(field)
+            if values is None:
+                continue
+            if not isinstance(values, list) or len(values) > MAX_LEVELS:
+                raise ContractError(f"{where}.{field} must be a list of at most {MAX_LEVELS} readings")
+            measured = _parse_time(p.get(f"{field}_checked_at"))
+            if measured is None:
+                raise ContractError(f"{where}.{field}_checked_at must be an ISO 8601 time")
+            readings = []
+            for j, value in enumerate(values):
+                name = value.get("name") if isinstance(value, dict) else None
+                level = value.get("level") if isinstance(value, dict) else None
+                if not isinstance(name, str) or not name.strip() or len(name) > 80:
+                    raise ContractError(f"{where}.{field}[{j}].name must be 1 to 80 characters")
+                if level is not None and (isinstance(level, bool) or not isinstance(level, (int, float)) or not 0 <= level <= 100):
+                    raise ContractError(f"{where}.{field}[{j}].level must be a percentage from 0 to 100 or null")
+                readings.append({"name": name.strip(), "level": level})
+            normalized[field] = readings
+            normalized[f"{field}_checked_at"] = _iso(min(measured, now + SKEW))
+        out.append(normalized)
     return out
 
 
@@ -361,6 +384,17 @@ class LiveSource:
             "lastSeen": _iso(last) if last else None,
             "stale": not fresh,
         }
+        for field in ("supplies", "trays"):
+            measurements = [(_parse_time(e.get(f"{field}_checked_at")), e.get(field))
+                            for _, e in reported if field in e]
+            measurements = [(at, values) for at, values in measurements if at is not None]
+            at, values = max(measurements, key=lambda m: m[0], default=(None, None))
+            stale = at is None or now - at > MEASUREMENT_STALE
+            out[field] = None if stale else values
+            out[f"{field}LastSeen"] = _iso(at) if at else None
+            out[f"{field}Stale"] = stale
+        out["warnings"] = sorted({e["detail"] for e in known
+                                  if e["state"] in {"attention", "stopped", "offline"} and e.get("detail")})
         if not known:
             return {
                 **out,

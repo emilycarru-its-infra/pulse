@@ -34,7 +34,7 @@ function page(hash = '', phone = false) {
   const context = vm.createContext({URLSearchParams, location: {hash, href: 'https://example.test/' + hash},
     window: {matchMedia: () => ({matches: phone, addEventListener() {}}), addEventListener() {}},
     document: {getElementById: id => nodes[id], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => []},
-    Pulse: {viewport: () => ({k: 1}), copyLink: () => new Element('button'), linkURL: values => {
+    Pulse: {ago: () => '4 hours ago', viewport: () => ({k: 1}), copyLink: () => new Element('button'), linkURL: values => {
       const params = new URLSearchParams(Object.entries(values).filter(([,v]) => v != null && v !== ''));
       return 'https://example.test/#' + params;
     }},
@@ -84,4 +84,15 @@ test('missing or invalid measurements never become a percentage or a healthy ful
   }
   const empty = run("level({name:'Tray 1',level:0,paper:true})");
   assert.equal(empty.textContent, 'Tray 1: 0%'); assert.equal(empty.children[1].children[0].className, 'out');
+});
+test('room details show all fault messages and independently aged supply readings', () => {
+  const {run} = page();
+  const row = run(`printerRow({...state.status.printers[0],state:'error',detail:'Door open',
+    warnings:['Door open','Low paper'],supplies:[{name:'Black',level:0}],
+    suppliesLastSeen:'2026-01-05T11:00:00Z',suppliesStale:false,
+    traysLastSeen:'2026-01-03T11:00:00Z',traysStale:true})`);
+  assert.match(row.textContent, /Door open/); assert.match(row.textContent, /Low paper/);
+  assert.equal(row.textContent.split('Door open').length, 2);
+  assert.match(row.textContent, /Black: 0%/); assert.match(row.textContent, /Toner checked 4 hours ago/);
+  assert.match(row.textContent, /Paper: not reported/); assert.match(row.textContent, /reading expired/);
 });

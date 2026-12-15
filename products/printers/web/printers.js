@@ -281,14 +281,25 @@ function printerRow(p) {
   const what = row.querySelector(".what");
   what.textContent = p.detail && p.detail !== WORD[p.state] ? `${WORD[p.state]}: ${p.detail}` : WORD[p.state];
   if ((p.state === "offline" || p.state === "unknown") && p.lastSeen) what.textContent += `, last heard ${Pulse.ago(p.lastSeen)}`;
+  for (const warning of p.warnings ?? []) {
+    if (warning === p.detail) continue;
+    const message = document.createElement("span"); message.className = "attention";
+    message.style.display = "block"; message.textContent = warning; what.append(message);
+  }
   // Missing measurements are visible, never presented as full or healthy.
   const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true }))];
   row.querySelector(".levels").replaceChildren(...levels.map(level));
-  for (const [values, label] of [[p.supplies, p.inkjet ? "Ink" : "Toner"], [p.trays, "Paper"]]) {
+  for (const [field, values, label] of [["supplies", p.supplies, p.inkjet ? "Ink" : "Toner"], ["trays", p.trays, "Paper"]]) {
     if (!values?.length) {
       const missing = document.createElement("p"); missing.className = "level-unavailable";
       missing.textContent = `${label}: not reported`;
       row.querySelector(".levels").append(missing);
+    }
+    const checked = p[`${field}LastSeen`];
+    if (checked) {
+      const age = document.createElement("p"); age.className = "level-unavailable";
+      age.textContent = `${label} checked ${Pulse.ago(checked)}${p[`${field}Stale`] ? " · reading expired" : ""}`;
+      row.querySelector(".levels").append(age);
     }
   }
   const stats = [[p.queue, "waiting"], [p.jobsToday, "jobs today"], [p.pagesToday, "pages today"]]
