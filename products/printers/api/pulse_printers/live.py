@@ -252,6 +252,7 @@ def parse_push(body: Any, now: datetime | None = None) -> list[dict]:
 
 class Store(Protocol):
     def put_printer(self, printer_id: str, queues: dict[str, dict]) -> None: ...
+    def put_measurements(self, printer_id: str, groups: dict) -> None: ...
     def rows(self) -> dict[str, dict[str, dict]]: ...
 
 
@@ -259,14 +260,25 @@ class MemoryStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._rows: dict[str, dict[str, dict]] = {}
+        self._measurements: dict[str, dict] = {}
 
     def put_printer(self, printer_id: str, queues: dict[str, dict]) -> None:
         with self._lock:
             self._rows[printer_id] = json.loads(json.dumps(queues))
 
-    def rows(self) -> dict[str, dict[str, dict]]:
+    def put_measurements(self, printer_id: str, groups: dict) -> None:
+        from .consumables import merge_groups
         with self._lock:
-            return json.loads(json.dumps(self._rows))
+            self._measurements[printer_id] = json.loads(json.dumps(
+                merge_groups(self._measurements.get(printer_id, {}), groups)))
+
+    def rows(self) -> dict[str, dict[str, dict]]:
+        from .consumables import ROW_KEY
+        with self._lock:
+            rows = json.loads(json.dumps(self._rows))
+            for pid, groups in self._measurements.items():
+                rows.setdefault(pid, {})[ROW_KEY] = json.loads(json.dumps(groups))
+            return rows
 
 
 class TableStore:
@@ -305,13 +317,45 @@ class TableStore:
             mode="replace",
         )
 
+    def put_measurements(self, printer_id: str, groups: dict) -> None:
+        # Compare-and-swap keeps concurrent independent groups and newer clocks.
+        from azure.core import MatchConditions
+        from azure.core.exceptions import ResourceExistsError, ResourceModifiedError, ResourceNotFoundError
+        from .consumables import merge_groups
+
+        for _ in range(5):
+            try:
+                previous = self.table.get_entity("measurement", printer_id)
+            except ResourceNotFoundError:
+                previous = None
+            old = json.loads(previous.get("groups") or "{}") if previous is not None else {}
+            merged = merge_groups(old, groups)
+            if merged == old:
+                return
+            entity = {"PartitionKey": "measurement", "RowKey": printer_id,
+                      "groups": json.dumps(merged, separators=(",", ":"))}
+            try:
+                if previous is None:
+                    self.table.create_entity(entity)
+                else:
+                    self.table.update_entity(entity, mode="replace", etag=previous.metadata["etag"],
+                                             match_condition=MatchConditions.IfNotModified)
+                return
+            except (ResourceExistsError, ResourceModifiedError):
+                continue
+        raise RuntimeError("measurement update contention")
+
     def rows(self) -> dict[str, dict[str, dict]]:
-        return {
+        from .consumables import ROW_KEY
+        rows = {
             row["RowKey"]: json.loads(row.get("queues") or "{}")
             for row in self.table.query_entities(
-                "PartitionKey eq @pk", parameters={"pk": "printer"}
-            )
+                "PartitionKey eq @pk", parameters={"pk": "printer"})
         }
+        for row in self.table.query_entities(
+                "PartitionKey eq @pk", parameters={"pk": "measurement"}):
+            rows.setdefault(row["RowKey"], {})[ROW_KEY] = json.loads(row.get("groups") or "{}")
+        return rows
 
 
 def record_push(store: Store, matcher: Matcher, entries: list[dict]) -> dict:
@@ -367,8 +411,10 @@ class LiveSource:
             return self._rows
 
     def __call__(self, printer: dict, now: datetime) -> dict:
+        from . import consumables
+        stored = self._all(now).get(printer["id"]) or {}
         reported = []
-        for e in (self._all(now).get(printer["id"]) or {}).values():
+        for e in stored.values():
             at = _parse_time(e.get("checked_at"))
             if at is not None:
                 reported.append((at, e))
@@ -393,6 +439,10 @@ class LiveSource:
             out[field] = None if stale else values
             out[f"{field}LastSeen"] = _iso(at) if at else None
             out[f"{field}Stale"] = stale
+        if consumables.ROW_KEY in stored:
+            # Hardware groups are authoritative independently; health snapshots cannot
+            # erase them, and reading the API never renews their source clocks.
+            out.update(consumables.status(stored[consumables.ROW_KEY], now))
         out["warnings"] = sorted({e["detail"] for e in known
                                   if e["state"] in {"attention", "stopped", "offline"} and e.get("detail")})
         if not known:

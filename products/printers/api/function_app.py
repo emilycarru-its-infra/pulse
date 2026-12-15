@@ -145,10 +145,15 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
     except ValueError:
         body = None
     try:
-        entries = live.parse_push(body, datetime.now(timezone.utc))
+        from pulse_printers import consumables
+        receiver = consumables if isinstance(body, dict) and body.get("contract") == consumables.CONTRACT else live
+        entries = receiver.parse_push(body, datetime.now(timezone.utc))
     except live.ContractError as e:
         return _json(400, {"error": str(e)})
-    result = live.record_push(store(), matcher(), entries)
+    result = receiver.record_push(store(), matcher(), entries)
+    if receiver is consumables:
+        # MIB entries include history. Measurements never open or clear queue alerts.
+        return _json(202, result)
     try:
         stale = timedelta(seconds=int(os.environ.get("PULSE_STALE_SECONDS") or live.STALE.total_seconds()))
         logging.info("printer_health_coverage %s", json.dumps({
