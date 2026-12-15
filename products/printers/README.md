@@ -119,6 +119,26 @@ it was last heard from; its old state is never shown as current. `stopped` reads
 "Stopped". All distinct fresh fault details are also returned in `warnings`, so a worse
 queue fault does not hide another queue's warning. Responses carry `"sample": false`.
 
+Independent hardware collectors post `pulse.printer-consumables/1` to the same
+authenticated ingestion route. Each entry has a `key.print_queue` and one or more
+`supplies`, `trays`, `receptacles`, or `alerts` groups. Every group contains its own
+`checked_at` (an ISO timestamp with timezone) and `items`. The document's
+`generated_at` never renews a measurement. Groups expire after 90 minutes.
+
+Supply items contain `name` and `level` (0–100 or null). Tray items also require
+`state`: `measured`, `empty`, `some_remaining`, or `unknown`. An explicitly empty
+tray can have an unknown capacity and null percentage. Receptacle percentages
+mean capacity remaining, separate from usable ink or toner. Alert items contain
+numeric `code`, nullable numeric `severity`, and `scope: "printer_mib_entry"`;
+they can include historical events and do not open or clear queue-health alerts.
+
+Measurements are stored separately from health snapshots. Updates merge by source
+time per group, so delayed replays and concurrent updates cannot erase newer
+readings. A successful empty group clears its previous entries; an omitted group
+retains its original timestamp and expires normally. Measurement pushes cannot
+carry health state or make a printer appear ready. Physical identity uses the
+same unambiguous catalog health-route matching as health pushes.
+
 Collectors may optionally include `supplies` and `trays`, each a list of up to 32
 `{"name": "Black", "level": 25}` readings. Names are bounded to 80 characters; levels
 must be percentages from 0 to 100, or null for unknown. Zero means empty. Raw device

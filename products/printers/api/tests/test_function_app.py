@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 
 import azure.functions as func
 
@@ -260,3 +261,26 @@ def test_telemetry_failure_is_sanitized_and_keeps_push_accepted(live_app, monkey
     messages = [r.getMessage() for r in caplog.records]
     assert "printer alert telemetry unavailable: RuntimeError" in messages
     assert all("private notification body" not in message for message in messages)
+
+
+def test_consumable_push_uses_existing_auth_and_cannot_clear_health_alerts(live_app, monkeypatch):
+    from pulse_printers import consumables
+
+    payload = {"contract": consumables.CONTRACT, "generated_at": now_iso(), "printers": [
+        {"key": {"print_queue": "printsrv\\Lab-BW"}, "supplies": {
+            "checked_at": now_iso(), "items": [{"name": "Black toner", "level": 0}]}}]}
+    assert ingest({}, payload).status_code == 401
+    assert ingest(bearer(), payload).status_code == 401
+
+    calls = []
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("measurements must not alter queue alert lifecycle")
+
+    monkeypatch.setattr(function_app.alerts, "record_alerts", forbidden)
+    response = ingest(bearer(auth.INGEST_ROLE), payload)
+    assert response.status_code == 202
+    assert json.loads(response.get_body())["printers"] == 1
+    report = live.LiveSource(function_app.store())(CATALOG["printers"][0], datetime.now(timezone.utc))
+    assert report["state"] == "unknown" and report["supplies"][0]["level"] == 0
+    assert calls == []

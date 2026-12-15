@@ -107,3 +107,12 @@ test('room details show all fault messages and independently aged supply reading
   assert.match(row.textContent, /Black: 0%/); assert.match(row.textContent, /Toner checked 4 hours ago/);
   assert.match(row.textContent, /Paper: not reported/); assert.match(row.textContent, /reading expired/);
 });
+test('paper states and waste capacity remain distinct from cartridge percentages', () => {
+  const {run} = page();
+  assert.equal(run("level({name:'Tray 1',level:null,paper:true,state:'empty'}).textContent"), 'Tray 1: Empty');
+  assert.equal(run("level({name:'Tray 1',level:null,paper:true,state:'some_remaining'}).textContent"), 'Tray 1: Paper present · level unavailable');
+  assert.equal(run("level({name:'Waste toner',level:3,capacity:'remaining'}).textContent"), 'Waste toner: 3% capacity remaining');
+  assert.equal(run("level({name:'Ink',level:0.01}).textContent"), 'Ink: <1%');
+  const row = run(`printerRow({...state.status.printers[0],alerts:[{code:1104,severity:4,scope:'printer_mib_entry'}]})`);
+  assert.match(row.textContent, /Device alert entries: 1104/); assert.match(row.textContent, /past events/);
+});

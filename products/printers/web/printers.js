@@ -231,7 +231,7 @@ function printerRow(p) {
     message.style.display = "block"; message.textContent = warning; what.append(message);
   }
   // Missing measurements are visible, never presented as full or healthy.
-  const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true }))];
+  const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true })), ...(p.receptacles ?? [])];
   row.querySelector(".levels").replaceChildren(...levels.map(level));
   for (const [field, values, label] of [["supplies", p.supplies, p.inkjet ? "Ink" : "Toner"], ["trays", p.trays, "Paper"]]) {
     if (!values?.length) {
@@ -243,6 +243,18 @@ function printerRow(p) {
     if (checked) {
       const age = document.createElement("p"); age.className = "level-unavailable";
       age.textContent = `${label} checked ${Pulse.ago(checked)}${p[`${field}Stale`] ? " · reading expired" : ""}`;
+      row.querySelector(".levels").append(age);
+    }
+  }
+  if (p.alerts?.length) {
+    const entry = document.createElement("p"); entry.className = "meta device-alerts";
+    entry.textContent = `Device alert entries: ${p.alerts.map(a => a.code).join(", ")}. Entries can include past events.`;
+    row.querySelector(".levels").append(entry);
+  }
+  for (const [field, label] of [["receptacles", "Waste capacity"], ["alerts", "Device alerts"]]) {
+    if (p[`${field}LastSeen`]) {
+      const age = document.createElement("p"); age.className = "level-unavailable";
+      age.textContent = `${label} checked ${Pulse.ago(p[`${field}LastSeen`])}${p[`${field}Stale`] ? " · reading expired" : ""}`;
       row.querySelector(".levels").append(age);
     }
   }
@@ -258,7 +270,10 @@ function level(s) {
   div.className = "level";
   const known = typeof s.level === "number" && Number.isFinite(s.level) && s.level >= 0 && s.level <= 100;
   const name = String(s.name ?? (s.paper ? "Paper" : "Supply"));
-  const value = known ? `${s.level}%` : "Not reported";
+  const percent = known ? (s.level > 0 && s.level < 1 ? "<1%" : `${Math.round(s.level * 10) / 10}%`) : null;
+  const value = known ? `${percent}${s.capacity === "remaining" ? " capacity remaining" : ""}`
+    : s.paper && s.state === "empty" ? "Empty"
+    : s.paper && s.state === "some_remaining" ? "Paper present · level unavailable" : "Not reported";
   const label = document.createElement("span"); label.textContent = `${name}: ${value}`; div.append(label);
   if (known) {
     const channel = name.toLowerCase().replace(/^(photo|matte) /, "");
