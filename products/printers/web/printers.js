@@ -28,7 +28,7 @@ const tintPlan = () => {
   }
 };
 dark.addEventListener("change", tintPlan);
-phone.addEventListener("change", () => { state.drawn = null; render(); });
+phone.addEventListener("change", () => { state.cameraFloor = undefined; render(); });
 
 const el = (name, attrs = {}, parent) => {
   const node = document.createElementNS(NS, name);
@@ -37,6 +37,7 @@ const el = (name, attrs = {}, parent) => {
   return node;
 };
 const audienceOf = (p) => p.audience === "students" ? "public" : p.audience;
+const printerName = (p) => p.name.replace(/\bstudents?\b/gi, "Public");
 const shown = (p) => state.audience === "all" || audienceOf(p) === state.audience;
 const PRINTER_PATH = "M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM17 12h2";
 const printerIcon = () => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PRINTER_PATH}"/></svg>`;
@@ -86,7 +87,7 @@ window.addEventListener("hashchange", () => { if (location.href !== printerURL()
 function renderFloors() {
   const tabs = document.getElementById("floors");
   const all = rooms();
-  tabs.replaceChildren(...[{ id: null, name: "All floors" }, ...state.status.floors].map((f) => {
+  tabs.replaceChildren(...state.status.floors.map((f) => {
     const ps = all.filter((r) => !f.id || r.floor === f.id).flatMap((r) => r.printers);
     const b = document.createElement("button");
     b.type = "button";
@@ -111,125 +112,68 @@ function layout(room) {
   }));
 }
 
-function renderOverview() {
-  const root = document.getElementById("floor-overview");
-  const all = rooms();
-  const cards = state.status.floors.map((floor) => {
-    const floorRooms = all.filter((r) => r.floor === floor.id);
-    const printers = floorRooms.flatMap((r) => r.printers);
-    const card = document.createElement("article"); card.className = "floor-card";
-    const head = document.createElement("button"); head.type = "button"; head.className = "floor-card-head";
-    const title = document.createElement("h2"); title.textContent = floor.name;
-    const summary = document.createElement("span"); summary.textContent = `${working(printers)} of ${printers.length} ready`;
-    head.append(title, summary); head.onclick = () => setFloor(floor.id); card.append(head);
-    const map = el("svg", { viewBox: `0 0 ${floor.width} ${floor.height}`, class: "floormap overview-plan", role: "group", "aria-label": `${floor.name} printer locations` });
-    const defs = el("defs", {}, map);
-    const lightFilter = `overview-plan-light-${floor.id}`;
-    el("feColorMatrix", { type: "matrix", values: "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0" }, el("filter", { id: lightFilter, "color-interpolation-filters": "sRGB" }, defs));
-    for (const [kind, cls] of [["attention", "hatch"], ["printing", "hatch-ok"]]) {
-      const pattern = el("pattern", { id: `overview-${kind}-${floor.id}`, width: 8, height: 8, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
-      el("rect", { width: 8, height: 8, class: `${cls}-bg` }, pattern);
-      el("rect", { width: 4, height: 8, class: `${cls}-fg` }, pattern);
-    }
-    const image = el("image", { href: `catalog/${floor.plan}`, width: floor.width, height: floor.height, class: "plan", "data-light-filter": lightFilter }, map);
-    if (dark.matches) image.setAttribute("filter", `url(#${lightFilter})`);
-    const size = floor.width * 0.033;
-    for (const room of floorRooms) {
-      const spot = room.printers.find((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-      if (!spot) continue;
-      const worst = [...room.printers].sort((a, b) => SEVERITY[b.state] - SEVERITY[a.state])[0];
-      const marker = el("g", { transform: `translate(${spot.x},${spot.y})`, class: `overview-marker ${worst.state}`, tabindex: 0, role: "button",
-        "aria-label": `${room.name}: ${working(room.printers)} of ${room.printers.length} ready. Open room details.` }, map);
-      el("title", {}, marker).textContent = `${room.name}: ${working(room.printers)} of ${room.printers.length} ready`;
-      const shape = el("rect", { x: -size / 2, y: -size / 2, width: size, height: size, rx: size * 0.14, class: `printer ${worst.state}` }, marker);
-      if (["attention", "printing"].includes(worst.state)) shape.style.fill = `url(#overview-${worst.state}-${floor.id})`;
-      drawPrinterIcon(marker, size * 0.65);
-      if (room.printers.length > 1) {
-        el("circle", { cx: size * 0.42, cy: -size * 0.42, r: size * 0.25, class: "overview-count" }, marker);
-        el("text", { x: size * 0.42, y: -size * 0.42, "font-size": size * 0.3, class: "overview-count-label" }, marker).textContent = room.printers.length;
-      }
-      el("text", { x: 0, y: size * 0.85, "font-size": size * 0.34, class: "overview-room-label" }, marker).textContent = room.room;
-      const open = () => { setFloor(floor.id); pick(room.id); };
-      marker.addEventListener("click", open);
-      marker.addEventListener("keydown", (event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); open(); } });
-    }
-    card.append(map);
-    const faults = countsOf(printers);
-    const status = document.createElement("p"); status.className = "floor-card-status";
-    status.innerHTML = printers.length ? countsLine(faults) : "No printers for this audience";
-    card.append(status);
-    return card;
-  });
-  const unmapped = all.filter((room) => !room.floor || !room.printers.some((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
-  if (unmapped.length) {
-    const other = document.createElement("section"); other.className = "unmapped-locations";
-    const heading = document.createElement("h2"); heading.textContent = "Other locations"; other.append(heading);
-    for (const room of unmapped) {
-      const button = document.createElement("button"); button.type = "button";
-      button.textContent = `${room.name} · ${working(room.printers)} of ${room.printers.length} ready`;
-      button.onclick = () => pick(room.id, null, false); other.append(button);
-    }
-    cards.push(other);
-  }
-  root.replaceChildren(...cards);
+function campusLayout() {
+  const width = Math.max(...state.status.floors.map(f => f.width));
+  const height = Math.max(...state.status.floors.map(f => f.height));
+  const gap = width * 0.04, header = width * 0.055;
+  const frames = state.status.floors.map((floor, i) => ({ floor,
+    x: (i % 2) * (width + gap), y: Math.floor(i / 2) * (height + header + gap),
+    w: width, h: height + header, header,
+  }));
+  return { frames, bounds: {x: 0, y: 0, w: width * 2 + gap, h: (height + header) * Math.ceil(frames.length / 2) + gap} };
 }
 
-function drawFloor() {
-  const floor = state.status.floors.find((f) => f.id === state.floor);
-  if (!floor) return;
-  if (state.drawn !== floor.id) {
-    content.replaceChildren();
-    el("image", { href: `catalog/${floor.plan}`, width: floor.width, height: floor.height, class: "plan" }, content);
-    el("g", { id: "rooms-layer" }, content);
-    tintPlan();
-    state.drawn = floor.id;
-    const home = homeFor(floor);
-    svg.style.height = phone.matches
-      ? `${Math.round(Math.min(Math.max(svg.clientWidth * home.h / home.w + 48, 220), innerHeight * 0.62))}px` : "";
-    vp.setHome(home);
-  }
-  const layer = document.getElementById("rooms-layer");
-  layer.replaceChildren();
-  const labels = el("g", { class: "labels" });
-  const font = phone.matches ? 11 : 13;
-  for (const room of rooms().filter((r) => r.floor === floor.id)) {
-    const spots = layout(room);
-    if (!spots.length) continue;
-    const ok = working(room.printers);
-    const g = el("g", { class: `space${ok ? "" : " none"}${state.picked === room.id ? " picked" : ""}`, "data-id": room.id }, layer);
-    const pad = SIZE * 0.35;
-    const rx = spots.map((s) => s.x), ry = spots.map((s) => s.y);
-    el("rect", { x: Math.min(...rx) - SIZE / 2 - pad, y: Math.min(...ry) - SIZE / 2 - pad,
-      width: Math.max(...rx) - Math.min(...rx) + SIZE + pad * 2, height: Math.max(...ry) - Math.min(...ry) + SIZE + pad * 2,
-      rx: 4, class: "room" }, g);
-    for (const { p, x, y } of spots) {
-      const one = el("g", { class: `printer-g${state.printer === p.id ? " picked" : ""}`, transform: `translate(${x},${y})`,
-        tabindex: 0, role: "button", "data-id": room.id, "data-printer": p.id,
-        "aria-label": `${p.name}, room ${p.room}: ${WORD[p.state]}` }, g);
-      const sq = el("rect", { x: -SIZE / 2, y: -SIZE / 2, width: SIZE, height: SIZE, rx: 5, class: `printer ${p.state}` }, one);
-      el("title", {}, sq).textContent = `${p.name}: ${WORD[p.state]}${p.detail && p.detail !== WORD[p.state] ? ` (${p.detail})` : ""}`;
-      drawPrinterIcon(one, SIZE * 0.66);
-    }
-    const xs = spots.map((s) => s.x), ys = spots.map((s) => s.y);
-    const bx = Math.min(...xs) - SIZE / 2 - pad, by = Math.min(...ys) - SIZE / 2 - pad - 4;
-    const badge = el("g", { class: `badge${ok ? "" : " none"}`, "data-x": bx, "data-y": by, "data-seats": room.printers.length,
-      "data-id": room.id }, labels);
-    const faces = [["short", [[room.room]]], ["long", [[`${room.name === room.room ? room.room : room.name} `], [`${ok}/${room.printers.length} ready`, "free"]]]];
-    for (const [face, parts] of faces) {
-      const text = el("text", { x: 7, y: -7, "font-size": font }, el("g", { class: face }, badge));
-      for (const [words, cls] of parts) el("tspan", cls ? { class: cls } : {}, text).textContent = words;
+// All plans stay in one world. The existing viewport animates the camera between
+// floor rectangles, preserving pan/zoom gestures and reduced-motion preferences.
+function renderCampus() {
+  const { frames, bounds } = campusLayout();
+  const all = rooms();
+  content.replaceChildren();
+  for (const frame of frames) {
+    const { floor, x, y, w, h, header } = frame;
+    const group = el("g", {class: "campus-floor", transform: `translate(${x},${y})`, "data-floor": floor.id}, content);
+    el("rect", {width: w, height: h, rx: 12, class: "campus-floor-border"}, group);
+    const title = el("g", {class: "campus-floor-heading", tabindex: 0, role: "button", "aria-label": `${floor.name}. Zoom in or out.`, "data-floor": floor.id}, group);
+    el("rect", {width: w, height: header, fill: "transparent"}, title);
+    el("text", {x: header * 0.3, y: header * 0.65, "font-size": header * 0.42}, title).textContent = floor.name;
+    const floorRooms = all.filter(r => r.floor === floor.id);
+    const printers = floorRooms.flatMap(r => r.printers);
+    el("text", {x: w - header * 0.3, y: header * 0.65, "font-size": header * 0.3, "text-anchor": "end"}, title).textContent = `${working(printers)} of ${printers.length} ready`;
+    const plan = el("g", {transform: `translate(${(w-floor.width)/2},${header})`}, group);
+    el("image", {href: `catalog/${floor.plan}`, width: floor.width, height: floor.height, class: "plan"}, plan);
+    const size = w * 0.03;
+    for (const room of floorRooms) {
+      const spot = room.printers.find(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (!spot) continue;
+      const worst = [...room.printers].sort((a,b) => SEVERITY[b.state]-SEVERITY[a.state])[0];
+      const marker = el("g", {class: `overview-marker ${worst.state}${state.picked === room.id ? " picked" : ""}`, transform: `translate(${spot.x},${spot.y})`, tabindex: 0, role: "button", "data-id": room.id,
+        "aria-label": `${room.name}: ${working(room.printers)} of ${room.printers.length} ready. Open room details.`}, plan);
+      el("title", {}, marker).textContent = `${room.name}: ${working(room.printers)} of ${room.printers.length} ready`;
+      el("rect", {x: -size/2, y: -size/2, width: size, height: size, rx: size*0.14, class: `printer ${worst.state}`}, marker);
+      drawPrinterIcon(marker, size * 0.65);
+      if (room.printers.length > 1) {
+        el("circle", {cx: size*0.42, cy: -size*0.42, r: size*0.25, class: "overview-count"}, marker);
+        el("text", {x: size*0.42, y: -size*0.42, "font-size": size*0.3, class: "overview-count-label"}, marker).textContent = room.printers.length;
+      }
+      el("text", {x: 0, y: size*0.85, "font-size": size*0.34, class: "overview-room-label"}, marker).textContent = room.room;
     }
   }
-  layer.append(labels);
-  for (const badge of labels.children) {
-    for (const face of badge.children) {
-      const bb = face.firstChild.getBBox();
-      face.prepend(el("rect", { x: 0, y: bb.y - 4, width: bb.width + 14, height: bb.height + 8, rx: 3 }));
-      if (face.classList.contains("short")) Object.assign(badge.dataset, { w: bb.width + 14, h: bb.height + 8 });
-    }
+  tintPlan();
+  const other = document.getElementById("floor-overview");
+  const unmapped = all.filter(r => !r.floor || !r.printers.some(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  other.replaceChildren(...unmapped.map(room => {
+    const b = document.createElement("button"); b.type = "button";
+    b.textContent = `${room.name} · ${working(room.printers)} of ${room.printers.length} ready`;
+    b.onclick = () => pick(room.id, null, false); return b;
+  }));
+  other.hidden = !unmapped.length;
+  if (state.cameraFloor === undefined) vp.setHome(bounds);
+  if (state.cameraFloor !== state.floor) {
+    const target = frames.find(f => f.floor.id === state.floor) || bounds;
+    const animate = state.cameraFloor !== undefined;
+    state.cameraFloor = state.floor;
+    requestAnimationFrame(() => { vp.touch(); vp.frameRect(target, animate); });
   }
-  placeBadges();
-  openBadges();
 }
 
 // Room labels keep one size on screen whatever the zoom; one that would cover another is hidden.
@@ -273,22 +217,33 @@ function printerRow(p) {
       <div class="levels"></div><p class="meta stats"></p></div>`;
   row.querySelector(".ptag").innerHTML = printerIcon();
   row.querySelector(".ptag").setAttribute("aria-hidden", "true");
-  const title = row.querySelector(".pname"); title.textContent = p.name;
+  const title = row.querySelector(".pname"); title.textContent = printerName(p);
   title.classList.add("share-heading", "share-scope");
   const room = rooms().find((r) => r.printers.some((item) => item.id === p.id));
-  title.append(Pulse.copyLink(() => printerURL({ view: room?.floor ? "map" : "list", floor: room?.floor, room: room?.id, printer: p.id }), p.name));
+  title.append(Pulse.copyLink(() => printerURL({ view: room?.floor ? "map" : "list", floor: room?.floor, room: room?.id, printer: p.id }), printerName(p)));
   row.querySelector(".meta").textContent = `${p.model} · ${kindWord(p)} · ${audienceOf(p) === "public" ? "Public" : "Staff"}`;
   const what = row.querySelector(".what");
   what.textContent = p.detail && p.detail !== WORD[p.state] ? `${WORD[p.state]}: ${p.detail}` : WORD[p.state];
   if ((p.state === "offline" || p.state === "unknown") && p.lastSeen) what.textContent += `, last heard ${Pulse.ago(p.lastSeen)}`;
+  for (const warning of p.warnings ?? []) {
+    if (warning === p.detail) continue;
+    const message = document.createElement("span"); message.className = "attention";
+    message.style.display = "block"; message.textContent = warning; what.append(message);
+  }
   // Missing measurements are visible, never presented as full or healthy.
   const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true }))];
   row.querySelector(".levels").replaceChildren(...levels.map(level));
-  for (const [values, label] of [[p.supplies, p.inkjet ? "Ink" : "Toner"], [p.trays, "Paper"]]) {
+  for (const [field, values, label] of [["supplies", p.supplies, p.inkjet ? "Ink" : "Toner"], ["trays", p.trays, "Paper"]]) {
     if (!values?.length) {
       const missing = document.createElement("p"); missing.className = "level-unavailable";
       missing.textContent = `${label}: not reported`;
       row.querySelector(".levels").append(missing);
+    }
+    const checked = p[`${field}LastSeen`];
+    if (checked) {
+      const age = document.createElement("p"); age.className = "level-unavailable";
+      age.textContent = `${label} checked ${Pulse.ago(checked)}${p[`${field}Stale`] ? " · reading expired" : ""}`;
+      row.querySelector(".levels").append(age);
     }
   }
   const stats = [[p.queue, "waiting"], [p.jobsToday, "jobs today"], [p.pagesToday, "pages today"]]
@@ -382,15 +337,13 @@ function render() {
   const all = rooms().flatMap((r) => r.printers);
   document.getElementById("total").innerHTML =
     `<b>${working(all)}</b> ready<span class="word"> of ${all.length} on campus</span>`;
-  const overview = state.mode === "map" && !state.floor;
-  document.getElementById("floor-overview").hidden = !overview;
-  document.getElementById("map-view").hidden = state.mode !== "map" || overview;
-  document.querySelector(".zoom").hidden = state.mode !== "map" || overview;
-  document.getElementById("list-view").hidden = state.mode !== "list";
-  document.getElementById("hint").hidden = state.mode !== "map" || overview;
-  if (overview) renderOverview();
-  else if (state.mode === "map") drawFloor();
-  else renderList();
+  const map = state.mode === "map";
+  document.getElementById("map-view").hidden = !map;
+  document.querySelector(".zoom").hidden = !map;
+  document.getElementById("list-view").hidden = map;
+  document.getElementById("hint").hidden = !map;
+  if (map) renderCampus();
+  else { document.getElementById("floor-overview").hidden = true; renderList(); }
   renderDrawer();
 }
 
@@ -410,30 +363,16 @@ function pick(id, printer = null, zoom = true, record = true) {
   render();
   openBadges();
   const room = id && rooms().find((r) => r.id === id);
-  if (room && zoom) {
-    const spots = layout(room);
-    if (spots.length) {
-      const x0 = Math.min(...spots.map((s) => s.x)), y0 = Math.min(...spots.map((s) => s.y));
-      const x1 = Math.max(...spots.map((s) => s.x)), y1 = Math.max(...spots.map((s) => s.y));
-      const m = SIZE * 6;
-      const box = { x: x0 - m, y: y0 - m, w: x1 - x0 + m * 2, h: y1 - y0 + m * 2 };
-      if (phone.matches) {
-        svg.scrollIntoView({ block: "start" });
-        box.h *= 2;
-      }
-      vp.touch();
-      vp.frameRect(box, true, 2.5);
-    }
+  if (room?.floor && zoom && state.floor !== room.floor) {
+    state.floor = room.floor;
+    render();
   }
   if (record) recordView();
 }
 
 function setFloor(id) {
   id = id || null;
-  if (id === state.floor) {
-    if (state.mode !== "list") return;
-    id = null;
-  }
+  if (id === state.floor) id = null;
   state.floor = id;
   state.picked = null;
   state.printer = null;
@@ -448,7 +387,7 @@ document.getElementById("floors").addEventListener("click", (e) => {
 });
 document.getElementById("floors").addEventListener("keydown", (e) => {
   if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-  const ids = [null, ...state.status.floors.map((f) => f.id)];
+  const ids = state.status.floors.map((f) => f.id);
   const i = ids.indexOf(state.floor) + (e.key === "ArrowRight" ? 1 : -1);
   if (i >= 0 && i < ids.length) { setFloor(ids[i]); document.querySelector(`#floors [data-id="${ids[i] ?? ""}"]`)?.focus(); }
 });
@@ -466,10 +405,12 @@ for (const [id, key] of [["audience", "audience"], ["mode", "mode"]]) {
 }
 document.getElementById("zoom-in").onclick = () => { vp.touch(); vp.zoomAt(1.25, undefined, undefined, true); };
 document.getElementById("zoom-out").onclick = () => { vp.touch(); vp.zoomAt(0.8, undefined, undefined, true); };
-document.getElementById("zoom-level").onclick = () => vp.home();
+document.getElementById("zoom-level").onclick = () => { setFloor(null); vp.home(); };
 svg.addEventListener("click", (e) => {
   if (vp.wasDrag()) return;
-  const g = e.target.closest(".printer-g, .space, .badge");
+  const heading = e.target.closest(".campus-floor-heading");
+  if (heading) { setFloor(heading.dataset.floor); return; }
+  const g = e.target.closest(".overview-marker, .printer-g, .space, .badge");
   pick(g ? g.dataset.id : null, g?.dataset.printer ?? null, !!g);
 });
 const hover = (e) => {
@@ -480,7 +421,9 @@ content.addEventListener("pointerover", hover);
 content.addEventListener("focusin", hover);
 svg.addEventListener("pointerleave", () => { state.hover = null; openBadges(); });
 svg.addEventListener("keydown", (e) => {
-  const g = e.target.closest?.(".printer-g");
+  const heading = e.target.closest?.(".campus-floor-heading");
+  if (heading && ["Enter", " "].includes(e.key)) { e.preventDefault(); setFloor(heading.dataset.floor); return; }
+  const g = e.target.closest?.(".overview-marker, .printer-g");
   if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); pick(g.dataset.id, g.dataset.printer); }
   if (e.key === "Escape") pick(null, null, false);
 });
@@ -498,7 +441,7 @@ function renderAlerts(data) {
   const list = document.getElementById("alerts-open"); list.replaceChildren();
   for (const a of open) {
     const li = document.createElement("li"); li.className = `alert ${a.state}`;
-    const name = document.createElement("b"); name.textContent = a.name; li.append(name);
+    const name = document.createElement("b"); name.textContent = printerName(a); li.append(name);
     const where = [a.location || a.room].filter(Boolean).join("");
     const what = a.detail && a.detail !== WORD[a.state] ? `${WORD[a.state]}: ${a.detail}` : WORD[a.state];
     li.append(` ${where ? `· ${where} ` : ""}— ${what}, started ${Pulse.ago(a.since)}${a.recovering ? " (recovering)" : ""}`);
@@ -506,7 +449,7 @@ function renderAlerts(data) {
   }
   const done = document.getElementById("alerts-recent");
   done.hidden = !recent.length;
-  done.textContent = recent.length ? `Recovered in the last day: ${recent.map((a) => a.name).join(", ")}` : "";
+  done.textContent = recent.length ? `Recovered in the last day: ${recent.map(printerName).join(", ")}` : "";
 }
 
 (async () => {

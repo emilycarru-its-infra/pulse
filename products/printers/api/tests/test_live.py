@@ -106,6 +106,49 @@ def test_a_stale_report_is_unknown_never_its_old_state():
     assert p["office"]["state"] == "unknown"
 
 
+def test_measured_supplies_are_minimized_and_age_independently_from_health():
+    measured = NOW - timedelta(hours=4)
+    store, _ = stored(entry("Lab-Colour", supplies=[{"name": "Black", "level": 0, "serial": "discard"}],
+                            supplies_checked_at=iso(measured), trays=[{"name": "Tray 1", "level": None}],
+                            trays_checked_at=iso(NOW)))
+    _, printers = status(store)
+    p = printers["lab"]
+    assert p["supplies"] == [{"name": "Black", "level": 0}]
+    assert p["trays"] == [{"name": "Tray 1", "level": None}]
+    assert p["suppliesLastSeen"] == iso(measured) and not p["suppliesStale"]
+    # A fresh queue report carrying an old cached reading cannot renew it.
+    later = NOW + timedelta(hours=21)
+    live.record_push(store, live.Matcher(CATALOG), live.parse_push(push([
+        entry("Lab-Colour", at=later, supplies=p["supplies"], supplies_checked_at=iso(measured))
+    ], generated=later), later))
+    _, printers = status(store, later)
+    assert printers["lab"]["state"] == "ready"
+    assert printers["lab"]["supplies"] is None and printers["lab"]["suppliesStale"]
+    assert printers["lab"]["suppliesLastSeen"] == iso(measured)
+
+
+@pytest.mark.parametrize("level", [-1, 101, True, "50", float("nan"), float("inf")])
+def test_invalid_supply_levels_are_not_coerced_to_percentages(level):
+    with pytest.raises(live.ContractError):
+        live.parse_push(push([entry("Lab-Colour", supplies=[{"name": "Black", "level": level}],
+                                    supplies_checked_at=iso(NOW))]), NOW)
+
+
+def test_measurements_require_their_own_observation_time():
+    with pytest.raises(live.ContractError, match="supplies_checked_at"):
+        live.parse_push(push([entry("Lab-Colour", supplies=[{"name": "Black", "level": 80}])]), NOW)
+
+
+def test_all_fresh_fault_details_survive_the_worst_state_selection():
+    store, _ = stored(entry("Lab-Colour", "attention", detail="Low paper"),
+                      entry("Lab-Colour-Staff", "stopped", detail="Door open"))
+    _, printers = status(store)
+    assert printers["lab"]["detail"] == "Door open"
+    assert printers["lab"]["warnings"] == ["Door open", "Low paper"]
+    _, printers = status(store, NOW + live.STALE + timedelta(seconds=1))
+    assert printers["lab"]["warnings"] == []
+
+
 def test_a_fresh_unknown_report_is_unknown_but_not_stale():
     store, _ = stored(entry("Office-BW", "unknown"))
     _, p = status(store)

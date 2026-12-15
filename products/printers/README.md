@@ -3,6 +3,11 @@
 Shows which printers are ready, printing, need attention, are stopped or are not responding,
 on the same floorplans as ComputersPulse, with each printer's supplies, paper and queue.
 
+The default Public map keeps all floorplans in a single 2×2 canvas. Selecting a floor
+animates the camera to it; selecting it again zooms back out. Moving between floors pans
+the same canvas. Pan, zoom, keyboard navigation and reduced-motion preferences are
+preserved. No separate All floors filter is needed.
+
 The printers, their models, rooms and queues come from the inventory. What each one is doing
 comes from a source, chosen with `PULSE_SOURCE`:
 
@@ -111,7 +116,21 @@ The live page shows the worst state among a printer's queues reported within
 `PULSE_STALE_SECONDS` (default 600), with held jobs, jobs and pages today summed across them.
 A printer with no report that recent is `unknown`, marked `"stale": true`, and keeps only when
 it was last heard from; its old state is never shown as current. `stopped` reads as the page's
-"Stopped". The print server reports no supplies or trays, so `supplies` and `trays` are null and
-the page leaves them out. Responses carry `"sample": false`.
+"Stopped". All distinct fresh fault details are also returned in `warnings`, so a worse
+queue fault does not hide another queue's warning. Responses carry `"sample": false`.
+
+Collectors may optionally include `supplies` and `trays`, each a list of up to 32
+`{"name": "Black", "level": 25}` readings. Names are bounded to 80 characters; levels
+must be percentages from 0 to 100, or null for unknown. Zero means empty. Raw device
+sentinels, counts, booleans and strings must not be passed as percentages. Each included
+list requires its own `supplies_checked_at` or `trays_checked_at` observation time. Do not
+substitute the health-push time for a cached measurement's time.
+
+The newest measurement for each group is returned independently of queue health, with
+`suppliesLastSeen`/`traysLastSeen` and `suppliesStale`/`traysStale`. Readings expire after
+24 hours; expired values become null while their observation time remains visible. A
+fresh health push cannot renew an old measurement. Missing telemetry is explicitly
+shown as not reported, never a full bar. This optional transport does not collect
+measurements: the deployment needs a verified consumable source.
 
 Links preserve the list/map view, floor, audience, selected room and individual printer together. A printer link opens the room drawer and highlights that printer. Copy-link icons appear on room headings, printer names and the filter toolbar on hover or keyboard focus, and remain visible on touch devices. Browser Back/Forward restores the selected view.
