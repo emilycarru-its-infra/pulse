@@ -276,7 +276,7 @@ function level(s) {
     : s.paper && s.state === "some_remaining" ? "Paper present · level unavailable" : "Not reported";
   const label = document.createElement("span"); label.textContent = `${name}: ${value}`; div.append(label);
   if (known) {
-    const channel = name.toLowerCase().replace(/^(photo|matte) /, "");
+    const channel = name.toLowerCase().replace(/^(photo|matte) /, "").replace(/ (toner|ink)$/, "");
     const cls = s.level === 0 ? "out" : s.level <= 12 ? "low" : !s.paper && ["black", "cyan", "magenta", "yellow", "grey"].includes(channel) ? `k-${channel}` : "";
     const bar = document.createElement("span"); bar.className = "bar";
     const fill = document.createElement("span"); fill.className = cls; fill.style.width = `${s.level}%`; bar.append(fill); div.append(bar);
