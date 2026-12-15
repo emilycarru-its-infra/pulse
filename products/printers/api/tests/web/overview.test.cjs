@@ -29,21 +29,21 @@ class Element {
       || this.children.map(c => c.querySelector(selector)).find(Boolean) || null;
   }
 }
-function page(hash = '', phone = false) {
-  const nodes = Object.fromEntries(['map', 'content', 'floor-overview'].map(id => [id, new Element('div')]));
+function page(hash = '', phone = false, full = false) {
+  const nodes = Object.fromEntries(['map', 'content', 'floor-overview', 'audience'].map(id => [id, new Element('div')]));
   const camera = [];
   const context = vm.createContext({requestAnimationFrame: f => f(), URLSearchParams, location: {hash, href: 'https://example.test/' + hash},
     window: {matchMedia: () => ({matches: phone, addEventListener() {}}), addEventListener() {}},
-    document: {getElementById: id => nodes[id], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => []},
-    Pulse: {ago: () => '4 hours ago', viewport: () => ({k: 1, setHome: r => camera.push({home:r}), touch() {}, frameRect: (r,animate) => camera.push({frame:r,animate})}), copyLink: () => new Element('button'), linkURL: values => {
+    document: {getElementById: id => nodes[id] || (nodes[id] = new Element("div")), createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => [], querySelector: () => new Element("div")},
+    Pulse: {shell: async () => {}, masonry() {}, poll: fn => { context.polled = fn; }, ago: () => '4 hours ago', viewport: () => ({k: 1, setHome: r => camera.push({home:r}), touch() {}, frameRect: (r,animate) => camera.push({frame:r,animate})}), copyLink: () => new Element('button'), linkURL: values => {
       const params = new URLSearchParams(Object.entries(values).filter(([,v]) => v != null && v !== ''));
       return 'https://example.test/#' + params;
     }},
   });
   const source = readFileSync(path.join(__dirname, '../../../web/printers.js'), 'utf8');
-  vm.runInContext(source.split('document.getElementById("floors").addEventListener')[0], context);
+  vm.runInContext(full ? source : source.split('document.getElementById("floors").addEventListener')[0], context);
   const run = source => vm.runInContext(source, context);
-  run(`state.status = {floors: [1,2,3,4].map(i => ({id:String(i),name:'Floor '+i,width:2000,height:1000,plan:'plan.svg'})),
+  run(`state.status = {access:{audiences:["public","staff"]},floors: [1,2,3,4].map(i => ({id:String(i),name:'Floor '+i,width:2000,height:1000,plan:'plan.svg'})),
     printers: [{id:'printer-a',name:'Library printer',model:'Example printer',audience:'students',floor:'2',room:'R201',location:'R201',x:500,y:400,state:'ready',queues:['private-release-route']},
       {id:'printer-b',name:'Second printer',model:'Example printer',audience:'public',floor:'2',room:'R201',location:'R201',x:500,y:400,state:'attention',detail:'Paper jam'},
       {id:'other',name:'Remote printer',model:'Example printer',audience:'public',floor:null,room:'Remote',location:'Remote',state:'unknown'}]};`);
@@ -104,7 +104,7 @@ test('room details show all fault messages and independently aged supply reading
     traysLastSeen:'2026-01-03T11:00:00Z',traysStale:true})`);
   assert.match(row.textContent, /Door open/); assert.match(row.textContent, /Low paper/);
   assert.equal(row.textContent.split('Door open').length, 2);
-  assert.match(row.textContent, /Black: 0%/); assert.match(row.textContent, /Toner checked 4 hours ago/);
+  assert.match(row.textContent, /Black: 0%/); assert.match(row.textContent, /Checked 4 hours ago/);
   assert.match(row.textContent, /Paper: not reported/); assert.match(row.textContent, /reading expired/);
 });
 test('paper states and waste capacity remain distinct from cartridge percentages', () => {
@@ -115,4 +115,31 @@ test('paper states and waste capacity remain distinct from cartridge percentages
   assert.equal(run("level({name:'Ink',level:0.01}).textContent"), 'Ink: <1%');
   const row = run(`printerRow({...state.status.printers[0],alerts:[{code:1104,severity:4,scope:'printer_mib_entry'}]})`);
   assert.match(row.textContent, /Device alert entries: 1104/); assert.match(row.textContent, /past events/);
+});
+
+test('public-only users have no audience control and privileged hashes are clamped', () => {
+  const {run,nodes} = page('#view=map&audience=staff');
+  run('recordView = () => {}; state.status.access = {audiences:["public"]}; readView(); applyAccess()');
+  assert.equal(nodes.audience.hidden, true);
+  assert.equal(run('state.audience'), 'public');
+  run('state.status.access.audiences.push("staff"); applyAccess()');
+  assert.equal(nodes.audience.hidden, false);
+});
+test('measurement sections have concise labels and one conservative observation time', () => {
+  const {run} = page();
+  const row = run(`printerRow({...state.status.printers[0],supplies:[{name:'Cyan toner',level:20}],
+    trays:[{name:'Tray 1',level:70}],receptacles:[{name:'Waste toner',level:90,capacity:'remaining'}],
+    suppliesLastSeen:'2026-01-05T11:00:00Z',traysLastSeen:'2026-01-03T11:00:00Z'})`);
+  assert.match(row.textContent,/Cyan: 20%/);
+  assert.doesNotMatch(row.textContent,/Cyan toner:/);
+  assert.equal((row.textContent.match(/Checked /g)||[]).length,1);
+  assert.match(row.textContent,/Other/);
+  assert.ok(row.textContent.indexOf('Paper') > row.textContent.indexOf('Cyan:'));
+  assert.ok(row.textContent.indexOf('Waste toner') > row.textContent.indexOf('Paper'));
+});
+
+test('full page startup registers the polling callback after shell initialization', async () => {
+  const {run} = page('', false, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run('typeof polled'), 'function');
 });

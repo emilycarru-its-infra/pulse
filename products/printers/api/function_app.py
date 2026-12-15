@@ -28,6 +28,8 @@ App settings:
     PULSE_ALERT_CLEAR_SECONDS  how long it stays healthy before the alert closes (default 120)
 """
 
+import base64
+import binascii
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -103,12 +105,48 @@ def _json(code: int, obj) -> func.HttpResponse:
                              headers={"Cache-Control": "no-store"})
 
 
+def viewer_audiences(req: func.HttpRequest) -> tuple[list[str], func.HttpResponse | None]:
+    """Trust SWA's principal behind App Service authentication's SWA-only provider."""
+    try:
+        header = req.headers.get("x-ms-client-principal", "")
+        if len(header) > 32768:
+            raise ValueError("principal too large")
+        principal = json.loads(base64.b64decode(header, validate=True))
+        roles = principal.get("userRoles")
+        if (not isinstance(principal.get("userId"), str) or not principal["userId"]
+                or not isinstance(roles, list) or not all(isinstance(r, str) for r in roles)
+                or "authenticated" not in roles):
+            raise ValueError("invalid principal")
+    except (ValueError, AttributeError, TypeError, binascii.Error):
+        return [], _json(401, {"error": "unauthorized"})
+    public = os.environ.get("PULSE_PUBLIC_ROLE", "everyone").strip()
+    staff = os.environ.get("PULSE_STAFF_ROLE", "its").strip()
+    audiences = ["public", "staff"] if staff and staff in roles else ["public"] if public and public in roles else []
+    if not audiences:
+        return [], _json(403, {"error": "forbidden"})
+    requested = req.params.get("audience")
+    requested = "public" if requested == "students" else requested
+    if requested not in (None, "public", "staff", "all"):
+        return [], _json(400, {"error": "invalid audience"})
+    if requested in ("staff", "all") and "staff" not in audiences:
+        return [], _json(403, {"error": "forbidden"})
+    return audiences, None
+
+
 def status(req: func.HttpRequest) -> func.HttpResponse:
-    return _json(200, service().status())
+    audiences, error = viewer_audiences(req)
+    if error is not None:
+        return error
+    result = service().status(audiences=audiences)
+    result["access"] = {"audiences": audiences}
+    return _json(200, result)
 
 
 def summary(req: func.HttpRequest) -> func.HttpResponse:
-    return _json(200, service().summary())
+    audiences, error = viewer_audiences(req)
+    if error is not None:
+        return error
+    return _json(200, service().summary(audiences=audiences))
 
 
 def swa_roles(mapping: str, claims: list) -> list[str]:
@@ -194,7 +232,12 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
 
 
 def alert_list(req: func.HttpRequest) -> func.HttpResponse:
-    return _json(200, alerts.listing(alert_store(), catalog(), policy=alert_policy()))
+    audiences, error = viewer_audiences(req)
+    if error is not None:
+        return error
+    visible = {**catalog(), "printers": [p for p in catalog()["printers"]
+               if ("public" if p.get("audience") == "students" else p.get("audience")) in audiences]}
+    return _json(200, alerts.listing(alert_store(), visible, policy=alert_policy()))
 
 
 # Registered without rebinding the names, so tests call the plain functions.

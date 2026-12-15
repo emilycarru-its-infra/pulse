@@ -168,13 +168,14 @@ class PrintersService:
         self.sample = source is None
         self.source = source or (lambda printer, now: sample(printer, now, self.tz))
 
-    def status(self, now: datetime | None = None) -> dict:
+    def status(self, now: datetime | None = None, *, audiences=None) -> dict:
         now = now or datetime.now(timezone.utc)
         printers = [
             {**{k: p[k] for k in CATALOG_FIELDS if k in p},
-             "audience": "public" if p.get("audience") == "students" else p.get("audience"),
-             **self.source(p, now)}
+             **self.source(p, now),
+             "audience": "public" if p.get("audience") == "students" else p.get("audience")}
             for p in self.catalog["printers"]
+            if audiences is None or ("public" if p.get("audience") == "students" else p.get("audience")) in audiences
         ]
         counts = dict.fromkeys(STATES, 0)
         for p in printers:
@@ -187,8 +188,8 @@ class PrintersService:
             "printers": printers,
         }
 
-    def summary(self, now: datetime | None = None) -> dict:
-        status = self.status(now)
+    def summary(self, now: datetime | None = None, *, audiences=None) -> dict:
+        status = self.status(now, audiences=audiences)
         c = status["counts"]
         total = sum(c.values())
         working = c["ready"] + c["printing"]

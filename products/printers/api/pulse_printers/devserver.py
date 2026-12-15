@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
                 self.send_header("Location", "/printers/")
                 return self.end_headers()
             if path == "/printers/api/status":
-                return self._send(200, json.dumps(service.status()).encode(), "application/json")
+                return self._send(200, json.dumps({**service.status(), "access": {"audiences": ["public", "staff"]}}).encode(), "application/json")
             if path == "/printers/api/summary":
                 return self._send(200, json.dumps(service.summary()).encode(), "application/json")
             for prefix, base in static.items():

@@ -23,17 +23,27 @@ comes from a source, chosen with `PULSE_SOURCE`:
 - `api/pulse_printers/auth.py`: the push token check.
 - `api/function_app.py`: the Azure Functions host; `api/pack.sh` builds its package.
 - `api/pulse_printers/devserver.py`: the page and the API on one local port.
-- `web/`: the page, on the shared shell in `core/web`: a tab per floor with each printer on the plan, a room drawer, and a list view.
+- `web/`: the page, on the shared shell in `core/web`: a tab per floor with each printer on the plan, a centered room dialog with responsive printer cards, and a list view.
 
 ## Endpoints
 
 | Method and path | Who calls it | Returns |
 |---|---|---|
-| `GET /api/status` | The page, every 15 seconds | Every printer with its state, detail, supplies, trays, queue and jobs today |
+| `GET /api/status` | The page, every 15 seconds | Authorized printers with state, detail, supplies, trays, queue and jobs today; server-derived audience capabilities |
 | `GET /api/summary` | The hub | One line, a level (`ok`, `warn`, `bad`, `idle`) and the counts |
 | `GET /api/alerts` | The page, with each status refresh | Open printer alerts, worst and oldest first, and alerts closed in the last day |
 | `POST /api/GetRoles` | The Static Web App's sign-in | The Static Web App roles for the user's app roles |
 | `POST /api/ingest/health` | The print server's poller, directly on the Function App host | `202` with matched, unmatched and ambiguous queue counts |
+
+Read routes require the authenticated Static Web App principal, protected by App Service's
+SWA-only identity provider. `PULSE_PUBLIC_ROLE` (default `everyone`) permits public printers;
+`PULSE_STAFF_ROLE` (default `its`) additionally permits staff printers. Status, summary and
+alert projections filter on the server. A public-only viewer receives no staff data or audience
+control; a privileged hash never grants access. Ingest authorization is independent.
+
+The room dialog separates ink or toner, paper, and other device information. Colour labels
+omit repeated material names. One checked time uses the oldest available measurement-group
+observation; group expiry and unavailable readings remain explicit.
 
 ## Run it locally
 

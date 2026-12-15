@@ -230,33 +230,42 @@ function printerRow(p) {
     const message = document.createElement("span"); message.className = "attention";
     message.style.display = "block"; message.textContent = warning; what.append(message);
   }
-  // Missing measurements are visible, never presented as full or healthy.
-  const levels = [...(p.supplies ?? []), ...(p.trays ?? []).map((t) => ({ ...t, paper: true })), ...(p.receptacles ?? [])];
-  row.querySelector(".levels").replaceChildren(...levels.map(level));
-  for (const [field, values, label] of [["supplies", p.supplies, p.inkjet ? "Ink" : "Toner"], ["trays", p.trays, "Paper"]]) {
-    if (!values?.length) {
+  const measurements = row.querySelector(".levels");
+  measurements.className = "measurements";
+  const section = (name, kind, values) => {
+    const group = document.createElement("section"); group.className = "measurement-section";
+    const heading = document.createElement("h4");
+    heading.innerHTML = measurementIcon(kind);
+    const label = document.createElement("span"); label.textContent = name; heading.append(label);
+    const grid = document.createElement("div"); grid.className = "measurement-grid";
+    grid.replaceChildren(...values);
+    if (!values.length) {
       const missing = document.createElement("p"); missing.className = "level-unavailable";
-      missing.textContent = `${label}: not reported`;
-      row.querySelector(".levels").append(missing);
+      missing.textContent = `${name}: not reported`; grid.append(missing);
     }
-    const checked = p[`${field}LastSeen`];
-    if (checked) {
-      const age = document.createElement("p"); age.className = "level-unavailable";
-      age.textContent = `${label} checked ${Pulse.ago(checked)}${p[`${field}Stale`] ? " · reading expired" : ""}`;
-      row.querySelector(".levels").append(age);
+    group.append(heading, grid); measurements.append(group); return grid;
+  };
+  section(p.inkjet ? "Ink" : "Toner", "ink", (p.supplies ?? []).map((item, i) =>
+    level(item, String(item.name ?? "").replace(/\s*(toner|ink)\s*$/i, "").trim() || `Cartridge ${i + 1}`)));
+  section("Paper", "paper", (p.trays ?? []).map(item =>
+    level({...item, paper: true}, String(item.name ?? "Paper").replace(/^Tray\s+/i, "Paper "))));
+  if (p.receptacles?.length || p.alerts?.length) {
+    const extras = section("Other", "other", (p.receptacles ?? []).map(item => level(item)));
+    if (p.alerts?.length) {
+      const entry = document.createElement("p"); entry.className = "meta device-alerts";
+      entry.textContent = `Device alert entries: ${p.alerts.map(a => a.code).join(", ")}. Entries can include past events.`;
+      extras.append(entry);
     }
   }
-  if (p.alerts?.length) {
-    const entry = document.createElement("p"); entry.className = "meta device-alerts";
-    entry.textContent = `Device alert entries: ${p.alerts.map(a => a.code).join(", ")}. Entries can include past events.`;
-    row.querySelector(".levels").append(entry);
-  }
-  for (const [field, label] of [["receptacles", "Waste capacity"], ["alerts", "Device alerts"]]) {
-    if (p[`${field}LastSeen`]) {
-      const age = document.createElement("p"); age.className = "level-unavailable";
-      age.textContent = `${label} checked ${Pulse.ago(p[`${field}LastSeen`])}${p[`${field}Stale`] ? " · reading expired" : ""}`;
-      row.querySelector(".levels").append(age);
-    }
+  // Groups have independent clocks: the oldest observation is the conservative shared age.
+  const clocks = ["supplies", "trays", "receptacles", "alerts"]
+    .filter(field => Number.isFinite(Date.parse(p[`${field}LastSeen`])));
+  if (clocks.length) {
+    const oldest = clocks.map(field => p[`${field}LastSeen`]).sort((a,b) => Date.parse(a) - Date.parse(b))[0];
+    const checked = document.createElement("p"); checked.className = "level-unavailable checked";
+    checked.textContent = `Checked ${Pulse.ago(oldest)}${clocks.some(field => p[`${field}Stale`]) ? " · reading expired" : ""}`;
+    checked.title = "Oldest observation across supplies, paper and other device information";
+    measurements.append(checked);
   }
   const stats = [[p.queue, "waiting"], [p.jobsToday, "jobs today"], [p.pagesToday, "pages today"]]
     .filter(([n]) => n != null).map(([n, words]) => `<b>${n}</b> ${words}`);
@@ -265,7 +274,14 @@ function printerRow(p) {
   return row;
 }
 
-function level(s) {
+function measurementIcon(kind) {
+  const paths = {ink: 'M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12Z',
+    paper: 'M7 3h8l4 4v14H7Z M15 3v5h4 M4 6v15 M10 12h6 M10 16h6',
+    other: 'M4 7h16v14H4Z M3 3h18v4H3Z M9 11h6'};
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="${paths[kind]}"/></svg>`;
+}
+
+function level(s, displayName = null) {
   const div = document.createElement("div");
   div.className = "level";
   const known = typeof s.level === "number" && Number.isFinite(s.level) && s.level >= 0 && s.level <= 100;
@@ -274,7 +290,7 @@ function level(s) {
   const value = known ? `${percent}${s.capacity === "remaining" ? " capacity remaining" : ""}`
     : s.paper && s.state === "empty" ? "Empty"
     : s.paper && s.state === "some_remaining" ? "Paper present · level unavailable" : "Not reported";
-  const label = document.createElement("span"); label.textContent = `${name}: ${value}`; div.append(label);
+  const label = document.createElement("span"); label.textContent = `${displayName ?? name}: ${value}`; div.append(label);
   if (known) {
     const channel = name.toLowerCase().replace(/^(photo|matte) /, "").replace(/ (toner|ink)$/, "");
     const cls = s.level === 0 ? "out" : s.level <= 12 ? "low" : !s.paper && ["black", "cyan", "magenta", "yellow", "grey"].includes(channel) ? `k-${channel}` : "";
@@ -324,27 +340,50 @@ function renderDrawer() {
   const drawer = document.getElementById("drawer");
   const room = rooms().find((r) => r.id === state.picked);
   if (!room || state.mode !== "map") {
-    drawer.hidden = true;
+    if (drawer.open) drawer.close();
     return;
   }
   const c = countsOf(room.printers);
   const floor = state.status.floors.find((f) => f.id === room.floor);
-  drawer.hidden = false;
-  drawer.innerHTML = `<div class="head"><div><p class="kicker"></p><h3></h3></div>
-      <button type="button" class="close" aria-label="Close details">Close</button></div>
-    <p class="big">${working(room.printers)}</p><p class="of">ready of ${room.printers.length}</p>
-    <p class="counts">${countsLine(c)}</p><h4>Printers</h4><div class="printers"></div>`;
-  drawer.querySelector(".kicker").textContent = [floor?.name, room.room].filter(Boolean).join(" · ");
-  const title = drawer.querySelector("h3"); title.textContent = room.name;
-  const heading = document.createElement("div"); heading.className = "share-heading share-scope";
-  title.replaceWith(heading); heading.append(title, Pulse.copyLink(() => printerURL({ printer: "" }), room.name));
-  drawer.querySelector(".printers").replaceChildren(...room.printers.map(printerRow));
-  drawer.querySelector(".close").onclick = () => pick(null);
-  drawer.querySelector(".printer-row.picked")?.scrollIntoView({ block: "nearest" });
+  const signature = JSON.stringify([room, state.printer]);
+  // Polls must not replace a focused control or reset the dialog's scroll position.
+  if (drawer.dataset.signature !== signature) {
+    const focusClose = document.activeElement === drawer.querySelector(".close");
+    const focusedPrinter = document.activeElement?.closest?.(".printer-row")?.dataset.printer;
+    const scroll = drawer.scrollTop;
+    drawer.dataset.signature = signature;
+    drawer.classList.toggle("single-printer", room.printers.length === 1);
+    drawer.innerHTML = `<div class="head"><div><p class="kicker"></p><h3 id="room-title"></h3>
+      <p class="room-summary">${working(room.printers)} ready of ${room.printers.length} · ${countsLine(c)}</p></div>
+      <button type="button" class="close" aria-label="Close details">Close</button></div><div class="printers"></div>`;
+    drawer.querySelector(".kicker").textContent = [floor?.name, room.room].filter(Boolean).join(" · ");
+    drawer.querySelector("h3").textContent = room.name;
+    drawer.querySelector(".printers").replaceChildren(...room.printers.map(printerRow));
+    drawer.querySelector(".close").onclick = () => pick(null);
+    drawer.scrollTop = scroll;
+    if (focusClose) drawer.querySelector(".close").focus();
+    else if (focusedPrinter) Array.from(drawer.querySelectorAll(".printer-row")).find(row => row.dataset.printer === focusedPrinter)?.querySelector("button")?.focus();
+  }
+  if (!drawer.open) {
+    drawer.showModal();
+    drawer.querySelector(".close").focus();
+    drawer.querySelector(".printer-row.picked")?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function applyAccess() {
+  if (!state.status) return;
+  const staff = state.status.access?.audiences?.includes("staff") === true;
+  document.getElementById("audience").hidden = !staff;
+  if (!staff && state.audience !== "public") {
+    state.audience = "public"; state.picked = null; state.printer = null;
+    recordView(false);
+  }
 }
 
 function render() {
   if (!state.status) return;
+  applyAccess();
   document.getElementById("mock").hidden = !state.status.sample;
   const known = state.status.floors.some((f) => f.id === state.floor);
   if (state.floor && !known) state.floor = null;
@@ -411,6 +450,7 @@ for (const [id, key] of [["audience", "audience"], ["mode", "mode"]]) {
     const b = e.target.closest("button");
     if (!b) return;
     // Pressing the selected audience shows every printer; the URL records that explicitly.
+    if (key === "audience" && !state.status?.access?.audiences?.includes("staff")) return;
     const off = key === "audience" && state.audience === b.dataset.v;
     state[key] = off ? "all" : b.dataset.v;
     for (const x of e.currentTarget.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b && !off));
@@ -467,13 +507,19 @@ function renderAlerts(data) {
   done.textContent = recent.length ? `Recovered in the last day: ${recent.map(printerName).join(", ")}` : "";
 }
 
+document.getElementById("drawer").addEventListener("cancel", (event) => { event.preventDefault(); pick(null); });
+document.getElementById("drawer").addEventListener("click", (event) => {
+  const dialog = event.currentTarget, rect = dialog.getBoundingClientRect();
+  if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) pick(null);
+});
+
 (async () => {
   readView();
   await Pulse.shell({ current: "printers", compact: true, title: "Printer Status", context: "Printers across campus" });
   const toolbar = document.querySelector(".map-toolbar"); toolbar.classList.add("share-scope"); toolbar.append(Pulse.copyLink(() => printerURL(), "this view"));
   let first = true;
   Pulse.poll(async () => {
-    state.status = await fetch("api/status").then((r) => r.json());
+    state.status = await fetch("api/status").then((r) => { if (!r.ok) throw new Error("Printer access unavailable"); return r.json(); });
     render();
     fetch("api/alerts").then((r) => (r.ok ? r.json() : null)).then(renderAlerts, () => renderAlerts(null));
     if (first && state.picked) requestAnimationFrame(() => pick(state.picked, state.printer, true, false));

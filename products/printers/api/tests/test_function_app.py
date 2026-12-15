@@ -1,9 +1,15 @@
+import base64
 import json
 from datetime import datetime, timezone
 
 import azure.functions as func
 
 import function_app
+
+
+def viewer(*roles):
+    principal = {"userId": "test-viewer", "userRoles": ["authenticated", *(roles or ("its",))]}
+    return {"x-ms-client-principal": base64.b64encode(json.dumps(principal).encode()).decode()}
 
 
 def test_roles_map_only_named_app_roles(monkeypatch):
@@ -21,9 +27,9 @@ def test_status_and_summary_read_the_catalog(tmp_path, monkeypatch):
     monkeypatch.delenv("PULSE_SOURCE", raising=False)
     function_app.service.cache_clear()
     function_app.catalog.cache_clear()
-    status = json.loads(function_app.status(func.HttpRequest("GET", "/api/status", body=b"")).get_body())
+    status = json.loads(function_app.status(func.HttpRequest("GET", "/api/status", body=b"", headers=viewer())).get_body())
     assert status["printers"][0]["id"] == "p" and status["sample"] is True
-    summary = json.loads(function_app.summary(func.HttpRequest("GET", "/api/summary", body=b"")).get_body())
+    summary = json.loads(function_app.summary(func.HttpRequest("GET", "/api/summary", body=b"", headers=viewer())).get_body())
     assert summary["total"] == 1
 
 
@@ -126,7 +132,7 @@ def test_ingest_refuses_bad_and_oversized_bodies(live_app):
 
 
 def test_a_push_shows_on_the_live_page(live_app):
-    get = lambda path: json.loads(getattr(function_app, path)(func.HttpRequest("GET", f"/api/{path}", body=b"")).get_body())  # noqa: E731
+    get = lambda path: json.loads(getattr(function_app, path)(func.HttpRequest("GET", f"/api/{path}", body=b"", headers=viewer())).get_body())  # noqa: E731
     before = get("status")
     assert before["sample"] is False and {p["state"] for p in before["printers"]} == {"unknown"}
     r = ingest(bearer(auth.INGEST_ROLE), body())
@@ -153,7 +159,7 @@ def test_a_fault_push_opens_an_alert_the_page_can_list(live_app, monkeypatch):
     function_app.alert_policy.cache_clear()
     r = ingest(bearer(auth.INGEST_ROLE), body())
     assert r.status_code == 202 and json.loads(r.get_body()) == {"matched": 1, "unmatched": 0, "ambiguous": 0, "printers": 1}
-    out = json.loads(function_app.alert_list(func.HttpRequest("GET", "/api/alerts", body=b"")).get_body())
+    out = json.loads(function_app.alert_list(func.HttpRequest("GET", "/api/alerts", body=b"", headers=viewer())).get_body())
     assert [(a["id"], a["state"], a["detail"]) for a in out["open"]] == [("p", "attention", "Low toner (0%)")]
     assert out["recent"] == []
 
@@ -284,3 +290,56 @@ def test_consumable_push_uses_existing_auth_and_cannot_clear_health_alerts(live_
     report = live.LiveSource(function_app.store())(CATALOG["printers"][0], datetime.now(timezone.utc))
     assert report["state"] == "unknown" and report["supplies"][0]["level"] == 0
     assert calls == []
+
+
+@pytest.mark.parametrize("handler", [function_app.status, function_app.summary, function_app.alert_list])
+@pytest.mark.parametrize("headers,expected", [({},401),
+    ({"x-ms-client-principal":"invalid"},401),
+    ({"x-ms-client-principal":base64.b64encode(b"[]").decode()},401),
+    ({"x-ms-client-principal":base64.b64encode(b'{"userId":"x","userRoles":"its"}').decode()},401),
+    (viewer("Pulse.Ingest"),403), (viewer("unrelated"),403)])
+def test_read_routes_fail_closed(handler, headers, expected):
+    assert handler(func.HttpRequest("GET", "/api/status", headers=headers, body=b"")).status_code == expected
+
+
+@pytest.mark.parametrize("handler", [function_app.status, function_app.summary, function_app.alert_list])
+@pytest.mark.parametrize("audience", ["staff", "all"])
+def test_public_cannot_request_privileged_audience(handler, audience):
+    response = handler(func.HttpRequest("GET", "/api/status", headers=viewer("everyone"),
+                                       params={"audience":audience}, body=b""))
+    assert response.status_code == 403
+
+
+def test_public_projection_filters_before_health_counts_and_alerts(live_app, monkeypatch):
+    mixed = {**CATALOG, "printers": [*CATALOG["printers"],
+        {**CATALOG["printers"][0], "id":"public", "audience":"students", "queues":[]}]}
+    monkeypatch.setattr(function_app, "catalog", lambda: mixed)
+    function_app.service.cache_clear()
+    def get(handler, role):
+        response = handler(func.HttpRequest("GET", "/api/status", headers=viewer(role), body=b""))
+        assert response.status_code == 200
+        return json.loads(response.get_body())
+    public = get(function_app.status, "everyone")
+    assert [p["id"] for p in public["printers"]] == ["public"]
+    assert public["printers"][0]["audience"] == "public"
+    assert public["access"] == {"audiences":["public"]}
+    assert sum(public["counts"].values()) == 1
+    assert get(function_app.summary, "everyone")["total"] == 1
+    # Verify the catalog passed into the alert projection, including recent recoveries.
+    seen = []
+    monkeypatch.setattr(function_app.alerts, "listing", lambda store, catalog, **kw: seen.extend(catalog["printers"]) or {})
+    get(function_app.alert_list, "everyone")
+    assert [p["id"] for p in seen] == ["public"]
+    assert len(get(function_app.status, "its")["printers"]) == 3
+    assert get(function_app.status, "its")["access"]["audiences"] == ["public","staff"]
+
+
+def test_configured_roles_and_empty_configuration_fail_closed(monkeypatch):
+    monkeypatch.setenv("PULSE_PUBLIC_ROLE", "view-public")
+    monkeypatch.setenv("PULSE_STAFF_ROLE", "view-private")
+    req = lambda role: func.HttpRequest("GET", "/api/status", headers=viewer(role), body=b"")
+    assert function_app.viewer_audiences(req("everyone"))[1].status_code == 403
+    assert function_app.viewer_audiences(req("view-public"))[0] == ["public"]
+    assert function_app.viewer_audiences(req("view-private"))[0] == ["public","staff"]
+    monkeypatch.setenv("PULSE_STAFF_ROLE", "")
+    assert function_app.viewer_audiences(req("view-private"))[1].status_code == 403
