@@ -154,3 +154,18 @@ shown as not reported, never a full bar. This optional transport does not collec
 measurements: the deployment needs a verified consumable source.
 
 Links preserve the list/map view, floor, audience, selected room and individual printer together. A printer link opens the room drawer and highlights that printer. Copy-link icons appear on room headings, printer names and the filter toolbar on hover or keyboard focus, and remain visible on touch devices. Browser Back/Forward restores the selected view.
+
+A five-minute timer can pull the independent consumables contract from a governed
+API. It is disabled while `PULSE_CONSUMABLES_URL` is empty. Configure the URL, an
+explicit `PULSE_CONSUMABLES_CLIENT_ID`, `PULSE_CONSUMABLES_SCOPE` ending in
+`/.default`, and `PULSE_CONSUMABLES_PURPOSE`. The optional
+`PULSE_CONSUMABLES_PURPOSE_HEADER` defaults to `X-Data-Purpose`. The API must return
+`pulse.printer-consumables/1` for the requested
+`application/vnd.pulse.printer-consumables+json` representation.
+
+The reader uses only the selected managed identity, never local-user credentials.
+It refuses redirects and oversized or invalid responses. Failed reads retain
+previous observations with their original clocks. Additional managed identities
+can be attached using the product module's
+`additional_user_assigned_identity_ids`; these receive no storage grants and do
+not change the host's primary storage identity.

@@ -203,3 +203,17 @@ app.route(route="status", methods=["GET"])(status)
 app.route(route="summary", methods=["GET"])(summary)
 app.route(route="ingest/health", methods=["POST"])(ingest_health)
 app.route(route="alerts", methods=["GET"])(alert_list)
+
+
+@app.timer_trigger(schedule="0 */5 * * * *", arg_name="timer", run_on_startup=False, use_monitor=True)
+def refresh_consumables(timer):
+    from pulse_printers import consumable_reader
+    try:
+        config = consumable_reader.Config.from_environment()
+        if config is None:
+            return
+        result = consumable_reader.refresh(store(), matcher(), config)
+        logging.info("printer_consumables_refresh %s", json.dumps(result, sort_keys=True))
+    except Exception as exc:
+        logging.warning("printer_consumables_refresh_failed %s", type(exc).__name__)
+        raise RuntimeError("printer consumables refresh failed") from None

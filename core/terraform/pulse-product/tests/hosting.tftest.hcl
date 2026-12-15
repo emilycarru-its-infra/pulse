@@ -133,3 +133,37 @@ run "static_web_app_uses_separate_group" {
     error_message = "The group override must leave storage, the Function App, and DNS in the product group."
   }
 }
+
+run "reader_identity_keeps_primary_storage_and_host_identity" {
+  command = plan
+  variables {
+    user_assigned_identity = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ids/providers/Microsoft.ManagedIdentity/userAssignedIdentities/primary"
+      client_id    = "11111111-1111-1111-1111-111111111111"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+    additional_user_assigned_identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ids/providers/Microsoft.ManagedIdentity/userAssignedIdentities/reader"]
+  }
+  assert {
+    condition = (
+      length(azurerm_function_app_flex_consumption.this[0].identity[0].identity_ids) == 2 &&
+      azurerm_function_app_flex_consumption.this[0].app_settings.AZURE_CLIENT_ID == "11111111-1111-1111-1111-111111111111" &&
+      azurerm_function_app_flex_consumption.this[0].storage_user_assigned_identity_id == var.user_assigned_identity.id &&
+      azurerm_role_assignment.tables.principal_id == "22222222-2222-2222-2222-222222222222" &&
+      azurerm_role_assignment.blobs.principal_id == "22222222-2222-2222-2222-222222222222"
+    )
+    error_message = "Attaching a reader must not move storage, host selection or module grants to it."
+  }
+}
+
+run "extra_identity_preserves_the_system_assigned_principal" {
+  command = plan
+  variables {
+    hosting_mode = "dedicated"
+    additional_user_assigned_identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ids/providers/Microsoft.ManagedIdentity/userAssignedIdentities/reader"]
+  }
+  assert {
+    condition     = azurerm_linux_function_app.dedicated[0].identity[0].type == "SystemAssigned, UserAssigned" && !contains(keys(local.app_settings), "AZURE_CLIENT_ID")
+    error_message = "An additional reader must retain system-assigned host/storage identity for existing callers."
+  }
+}

@@ -5,10 +5,13 @@
 # Service forwards to the code in X-ARR-ClientCert.
 
 locals {
-  custom_domain = var.custom_domain == null ? null : lower(trimsuffix(var.custom_domain, "."))
-  dns_zone_rg   = coalesce(var.dns_zone_resource_group_name, var.resource_group_name)
-  workspace_id  = var.log_analytics_workspace_id != null ? var.log_analytics_workspace_id : azurerm_log_analytics_workspace.this[0].id
-  uai           = var.user_assigned_identity
+  custom_domain          = var.custom_domain == null ? null : lower(trimsuffix(var.custom_domain, "."))
+  dns_zone_rg            = coalesce(var.dns_zone_resource_group_name, var.resource_group_name)
+  workspace_id           = var.log_analytics_workspace_id != null ? var.log_analytics_workspace_id : azurerm_log_analytics_workspace.this[0].id
+  uai                    = var.user_assigned_identity
+  function_identity_ids  = distinct(concat(local.uai != null ? [local.uai.id] : [], sort(tolist(var.additional_user_assigned_identity_ids))))
+  function_identity_type = local.uai != null ? "UserAssigned" : length(local.function_identity_ids) > 0 ? "SystemAssigned, UserAssigned" : "SystemAssigned"
+
   function_app = var.hosting_mode == "flex" ? {
     id               = azurerm_function_app_flex_consumption.this[0].id
     name             = azurerm_function_app_flex_consumption.this[0].name
@@ -149,8 +152,8 @@ resource "azurerm_function_app_flex_consumption" "this" {
   webdeploy_publish_basic_authentication_enabled = false
 
   identity {
-    type         = local.uai != null ? "UserAssigned" : "SystemAssigned"
-    identity_ids = local.uai != null ? [local.uai.id] : null
+    type         = local.function_identity_type
+    identity_ids = length(local.function_identity_ids) > 0 ? local.function_identity_ids : null
   }
 
   site_config {
@@ -198,8 +201,8 @@ resource "azurerm_linux_function_app" "dedicated" {
   webdeploy_publish_basic_authentication_enabled = false
 
   identity {
-    type         = local.uai != null ? "UserAssigned" : "SystemAssigned"
-    identity_ids = local.uai != null ? [local.uai.id] : null
+    type         = local.function_identity_type
+    identity_ids = length(local.function_identity_ids) > 0 ? local.function_identity_ids : null
   }
 
   key_vault_reference_identity_id = local.uai != null ? local.uai.id : null

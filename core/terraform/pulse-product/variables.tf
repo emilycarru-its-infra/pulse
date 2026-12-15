@@ -195,3 +195,15 @@ variable "storage_sas_expiration_period" {
   type        = string
   default     = null
 }
+
+variable "additional_user_assigned_identity_ids" {
+  description = "Additional workload identities attached to the Function App. Storage, host settings and module-created grants keep using the primary identity."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = alltrue([for id in var.additional_user_assigned_identity_ids :
+      can(regex("(?i)^/subscriptions/[0-9a-f-]+/resourcegroups/[^/]+/providers/Microsoft.ManagedIdentity/userAssignedIdentities/[^/]+$", id))
+    ])
+    error_message = "Additional identities must be complete user-assigned managed identity resource IDs."
+  }
+}
