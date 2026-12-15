@@ -10,7 +10,7 @@
 </head>
 <body class="app">
   <main class="doc wide">
-    <p class="mock" role="note" id="mock" hidden><b>Mockup</b><span>Sample data: the printers and their rooms are real; their states, supplies and queues are made up.</span></p>
+    <p class="mock" role="note" id="mock" hidden><b>Mockup</b><span>Sample states, supply levels and queue counts. This preview does not report live printer health.</span></p>
     <section class="alerts" id="alerts" aria-label="Printer alerts" aria-live="polite" hidden><h2 id="alerts-title"></h2><ul id="alerts-open"></ul><p class="alerts-recent" id="alerts-recent" hidden></p></section>
 
     <div class="map-toolbar">
@@ -18,7 +18,7 @@
       <div class="views">
         <span class="zoom" role="group" aria-label="Zoom">
           <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-          <button type="button" id="zoom-level" class="zoom-level" title="Show the whole floor">100%</button>
+          <button type="button" id="zoom-level" class="zoom-level" title="Show all four floors">100%</button>
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         </span>
         <div class="segmented" role="group" aria-label="Show" id="mode">
@@ -44,7 +44,6 @@
     </div>
 
     <div class="stage">
-      <section class="floor-overview" id="floor-overview" aria-label="All floors" hidden></section>
       <div class="canvas-wrap" id="map-view">
         <svg id="map" class="floormap" role="application" tabindex="0"
              aria-label="Floor plan. Drag to pan, pinch or hold Command and scroll to zoom. Pick a printer for its details.">
@@ -67,6 +66,8 @@
       <div class="list-view" id="list-view" hidden><div class="spaces" id="spaces"></div></div>
       <aside class="drawer" id="drawer" aria-label="Room details" hidden></aside>
     </div>
+
+    <section class="unmapped-locations" id="floor-overview" aria-label="Other locations" hidden></section>
 
     <div class="map-foot">
 

@@ -3,6 +3,11 @@
 Shows which printers are ready, printing, need attention, are stopped or are not responding,
 on the same floorplans as ComputersPulse, with each printer's supplies, paper and queue.
 
+The default Public map keeps all floorplans in a single 2×2 canvas. Selecting a floor
+animates the camera to it; selecting it again zooms back out. Moving between floors pans
+the same canvas. Pan, zoom, keyboard navigation and reduced-motion preferences are
+preserved. No separate All floors filter is needed.
+
 The printers, their models, rooms and queues come from the inventory. What each one is doing
 comes from a source, chosen with `PULSE_SOURCE`:
 

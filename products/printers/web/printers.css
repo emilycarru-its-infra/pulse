@@ -45,15 +45,12 @@ body.app main.doc.wide > .map-toolbar { margin-bottom: 14px; }
 .key.out_of_service { border-color: var(--bad); background: linear-gradient(to top right, transparent 44%, var(--bad) 44% 56%, transparent 56%); }
 
 .stage { flex: 1; min-height: 0; display: flex; gap: 12px; }
-.floor-overview { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)) auto; gap: 14px; overflow-y: auto; }
-.floor-overview[hidden], .zoom[hidden] { display: none; }
-.floor-card { min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: 5px; overflow: hidden; background: var(--surface-1); }
-.floor-card-head { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; padding: 12px 16px; text-align: left; color: var(--text-primary); background: var(--surface-1); border: 0; border-bottom: 1px solid var(--hair); cursor: pointer; font: inherit; }
-.floor-card-head h2 { font-size: 17px; margin: 0; }
-.floor-card-head span, .floor-card-status { font-size: 12px; color: var(--text-secondary); }
-.floor-card-head:hover { background: var(--surface-2); }
-.floor-card .overview-plan { width: 100%; height: 100%; flex: 1; min-height: 0; border: 0; border-radius: 0; cursor: default; touch-action: auto; }
-.floor-card-status { padding: 8px 16px 12px; }
+.zoom[hidden], .unmapped-locations[hidden] { display: none; }
+.campus-floor-border { fill: var(--surface-1); stroke: var(--hair); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.campus-floor-heading { cursor: pointer; }
+.campus-floor-heading text { fill: var(--text-primary); font-family: var(--font); font-weight: 700; }
+.campus-floor-heading:hover text, .campus-floor-heading:focus-visible text { fill: var(--accent-band); }
+.overview-marker.picked .printer { stroke: var(--accent-band); stroke-width: 4px; }
 .overview-marker { cursor: pointer; }
 .overview-marker:focus-visible .printer { stroke: var(--accent-band); stroke-width: 4px; }
 .overview-marker .overview-count { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 2px; }
@@ -68,8 +65,7 @@ body.app main.doc.wide > .map-toolbar { margin-bottom: 14px; }
 .unmapped-locations button { font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--hair); border-radius: 4px; padding: 8px 12px; cursor: pointer; }
 .ptag svg { width: 23px; height: 23px; }
 .level-unavailable { font-size: 12px; color: var(--text-muted); }
-@media (max-width: 900px) { .floor-overview { grid-template-rows: auto; } .floor-card .overview-plan { flex: none; height: 260px; } }
-@media (max-width: 700px) { .floor-overview { grid-template-columns: minmax(0, 1fr); overflow: visible; } .floors { max-width: 100%; overflow-x: auto; } }
+@media (max-width: 700px) { .floors { max-width: 100%; overflow-x: auto; } }
 .canvas-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .map-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; padding-top: 8px; }
 .canvas-hint { font-size: 12px; color: var(--text-muted); }
