@@ -25,7 +25,7 @@
           <button type="button" data-v="map" aria-pressed="true">Map</button>
           <button type="button" data-v="list" aria-pressed="false">List</button>
         </div>
-        <div class="segmented" role="group" aria-label="Who prints there" id="audience">
+        <div class="segmented" role="group" aria-label="Who prints there" id="audience" hidden>
           <button type="button" data-v="public" aria-pressed="true">Public</button>
           <button type="button" data-v="staff" aria-pressed="false">Staff</button>
         </div>
@@ -64,7 +64,7 @@
         </svg>
       </div>
       <div class="list-view" id="list-view" hidden><div class="spaces" id="spaces"></div></div>
-      <aside class="drawer" id="drawer" aria-label="Room details" hidden></aside>
+      <dialog class="drawer" id="drawer" aria-labelledby="room-title"></dialog>
     </div>
 
     <section class="unmapped-locations" id="floor-overview" aria-label="Other locations" hidden></section>
