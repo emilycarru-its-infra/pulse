@@ -48,13 +48,21 @@ main.doc.product-page { padding-bottom: 32px; }
 .full { display: none; margin-left: auto; text-underline-offset: 3px; }
 
 .areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 12px; align-items: start; }
-.area { padding: 0; }
-.area h2 { font-size: 15px; font-weight: 700; padding: 10px 14px; }
+.area { padding: 0; overflow: hidden; }
+.area h2 {
+  display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+  font-size: 17px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; background: var(--surface-2);
+}
+.area .icon svg {
+  display: block; width: 22px; height: 22px; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+}
 .area ul { list-style: none; }
 .service {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
   padding: 9px 14px; border-top: 1px solid var(--hair);
 }
+.service:first-child { border-top: 0; }
 .service .name { font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .service .about { grid-column: 1; font-size: 12px; line-height: 1.35; }
 .service .chip { grid-column: 2; grid-row: 1 / span 2; max-width: 170px; font-size: 11px; }

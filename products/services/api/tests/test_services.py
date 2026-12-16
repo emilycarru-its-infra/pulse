@@ -18,6 +18,7 @@ CONFIG = {
     "columns": {"area": "Area", "name": "Service", "about": "Systems", "status": "Status"},
     "cacheSeconds": 60,
     "exclude": ["Back office"],
+    "icons": {"files": "folder"},
     "statuses": [{"label": "Fully operational", "level": "ok", "aliases": ["Operational"], "about": "Works"},
                  {"label": "Offline", "level": "bad"}],
 }
@@ -56,6 +57,7 @@ def test_groups_keep_sheet_order_and_match_statuses():
     assert files["services"][0]["status"] == {"label": "Fully operational", "level": "ok"}
     assert files["services"][1]["status"]["level"] == "bad"
     assert [s["name"] for s in network["services"]] == ["Wi-Fi", "VPN"]
+    assert files["icon"] == "folder" and "icon" not in network
 
 
 def test_blank_and_unknown_statuses_are_never_healthy():
