@@ -20,7 +20,7 @@ SharePoint, so whoever can edit the workbook can update the page.
 - `icons`: optional, a service area's name to one of the icon names in `web/services.js`.
 - `exclude`: service names to leave out. `note`: a line for the foot of the page.
 - `banner`: the name of a sheet whose cell A2 is shown across the top of the page. An empty cell,
-  or no such sheet, shows nothing.
+  or no such sheet, shows nothing. A theme can set its colour with `--banner`.
 - `cacheSeconds` (10, how often the workbook is checked for an edit; the page asks as often) and `staleSeconds` (600).
 
 A blank status shows as "Not set" and one the site has not configured shows in its own words,
