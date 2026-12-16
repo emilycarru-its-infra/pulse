@@ -67,6 +67,17 @@ jobs:
       - run: node --check products/printers/web/printers.js
       - run: node --test products/printers/api/tests/web/*.test.cjs
 
+  services-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest -r products/services/api/requirements.txt
+      - run: pytest -q products/services/api
+      - run: node --check products/services/web/services.js
+
   software-api:
     runs-on: ubuntu-latest
     steps:

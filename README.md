@@ -70,6 +70,7 @@ service's webhook; the website list comes from the site's inventory.
 | [PrintersPulse](products/printers/README.md) | Where can I print? | Interface and sample data; collector integration remains |
 | [ServersPulse](products/servers/README.md) | Which services need attention? | Interface and sample health source; collector integration remains |
 | [WebsitesPulse](products/websites/README.md) | Which websites need attention? | Health push and uptime-alert API, sample source and page |
+| [Services](products/services/README.md) | Which services are available? | Service areas and statuses read from a site-maintained workbook |
 
 ## Connected by design
 

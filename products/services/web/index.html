@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Service Status</title>
+  <link rel="stylesheet" href="/theme/tokens.css">
+  <link rel="stylesheet" href="/core/base.css">
+  <link rel="stylesheet" href="/services.css">
+  <script>if (window.top !== window.self) document.documentElement.classList.add("embedded");</script>
+</head>
+<body>
+  <main class="doc">
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <section class="overall card" id="overall" aria-live="polite">
+      <h2 id="overall-title">Checking…</h2>
+      <p class="fine" id="updated"></p>
+    </section>
+
+    <div class="tools">
+      <input type="search" id="search" aria-label="Search services" placeholder="Search services" autocomplete="off">
+      <div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+      <a class="full fine" href="/" target="_blank" rel="noopener">Open full page</a>
+    </div>
+
+    <p class="empty" id="none" role="status" hidden>No services match.</p>
+    <div class="areas" id="areas"></div>
+
+    <section class="meanings" id="meanings" hidden>
+      <h2 class="kicker">What each status means</h2>
+      <dl id="meanings-list"></dl>
+    </section>
+
+    <p class="fine foot" id="foot" hidden></p>
+  </main>
+  <script src="/core/shell.js"></script>
+  <script src="/core/masonry.js"></script>
+  <script src="/services.js"></script>
+</body>
+</html>
