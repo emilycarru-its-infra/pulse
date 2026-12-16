@@ -119,6 +119,9 @@ function render() {
     return card;
   }));
 
+  $("banner").hidden = !data.banner;
+  $("banner").textContent = data.banner || "";
+
   const meanings = (data.statuses || []).filter((s) => s.about);
   $("meanings").hidden = !meanings.length;
   $("meanings-list").replaceChildren(...meanings.flatMap((s) => {
@@ -133,7 +136,7 @@ function render() {
 
 function show(next) {
   data = next;
-  const now = JSON.stringify([next.groups, next.statuses, next.note]);
+  const now = JSON.stringify([next.groups, next.statuses, next.note, next.banner]);
   if (now !== signature) { signature = now; render(); }
   $("updated").textContent = next.modified ? `Statuses last edited ${when(next.modified)}` : "";
 }
