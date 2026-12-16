@@ -18,6 +18,11 @@ main.doc.product-page { padding-bottom: 32px; }
 }
 .notice { margin: 0 0 12px; }
 
+.banner {
+  margin: 0 0 14px; padding: 12px 16px; border-radius: 6px; font-size: 15px; font-weight: 700; line-height: 1.45;
+  background: var(--text-primary); color: var(--page);
+}
+
 .chip.paused { color: var(--paused); }
 /* A status in the site's own words can be long. */
 .chip { white-space: normal; text-align: left; }

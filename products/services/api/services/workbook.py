@@ -105,3 +105,14 @@ def services(data: bytes, config: dict) -> list[dict]:
     icons = {k.casefold(): v for k, v in config.get("icons", {}).items()}
     return [{"name": name, "services": items, **({"icon": icons[name.casefold()]} if name.casefold() in icons else {})}
             for name, items in groups.items()]
+
+
+def banner(data: bytes, config: dict) -> str:
+    """Cell A2 of the configured banner sheet, or nothing when the sheet or its text is gone."""
+    if not config.get("banner"):
+        return ""
+    try:
+        table = rows(data, config["banner"])
+    except ValueError:
+        return ""
+    return table[1].get("A", "")[:600] if len(table) > 1 else ""

@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 pytest.importorskip("azure.functions")
 from services.source import Source  # noqa: E402
-from services.workbook import services  # noqa: E402
+from services.workbook import banner, services  # noqa: E402
 
 M = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -25,7 +25,7 @@ CONFIG = {
 HEADER = ["Area", "Service", "Systems", "Owner", "Status"]
 
 
-def book(table):
+def book(table, sheet="A"):
     strings, body = [], ""
     for r, row in enumerate(table, 1):
         body += f'<row r="{r}">'
@@ -36,7 +36,7 @@ def book(table):
         body += "</row>"
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("xl/workbook.xml", f'<workbook {M} xmlns:r="{R}"><sheets><sheet name="A" r:id="r1"/></sheets></workbook>')
+        z.writestr("xl/workbook.xml", f'<workbook {M} xmlns:r="{R}"><sheets><sheet name="{sheet}" r:id="r1"/></sheets></workbook>')
         z.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>')
         z.writestr("xl/sharedStrings.xml", f"<sst {M}>" + "".join(f"<si><t>{s}</t></si>" for s in strings) + "</sst>")
         z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {M}><sheetData>{body}</sheetData></worksheet>")
@@ -76,6 +76,13 @@ def test_a_moved_column_is_found_and_a_missing_one_is_an_error():
     assert services(moved, CONFIG)[0]["services"][0]["status"]["level"] == "bad"
     with pytest.raises(ValueError, match="Status"):
         services(book([["Area", "Service"], ["a", "b"]]), CONFIG)
+
+
+def test_the_banner_is_the_second_row_of_its_sheet():
+    config = {**CONFIG, "banner": "Notes"}
+    assert banner(book([["Shown on the page"], ["Closed for the break"]], "Notes"), config) == "Closed for the break"
+    assert banner(book([["Shown on the page"]], "Notes"), config) == ""
+    assert banner(SHEET, config) == "" and banner(SHEET, CONFIG) == ""
 
 
 class Graph:
