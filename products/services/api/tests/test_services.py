@@ -1,0 +1,123 @@
+import io
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+pytest.importorskip("azure.functions")
+from services.source import Source  # noqa: E402
+from services.workbook import services  # noqa: E402
+
+M = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+CONFIG = {
+    "tenant": "t", "drive": "b!d", "item": "i",
+    "columns": {"area": "Area", "name": "Service", "about": "Systems", "status": "Status"},
+    "exclude": ["Back office"],
+    "statuses": [{"label": "Fully operational", "level": "ok", "aliases": ["Operational"], "about": "Works"},
+                 {"label": "Offline", "level": "bad"}],
+}
+HEADER = ["Area", "Service", "Systems", "Owner", "Status"]
+
+
+def book(table):
+    strings, body = [], ""
+    for r, row in enumerate(table, 1):
+        body += f'<row r="{r}">'
+        for c, value in enumerate(row):
+            if value:
+                strings.append(value)
+                body += f'<c r="{chr(65 + c)}{r}" t="s"><v>{len(strings) - 1}</v></c>'
+        body += "</row>"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {M} xmlns:r="{R}"><sheets><sheet name="A" r:id="r1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f"<sst {M}>" + "".join(f"<si><t>{s}</t></si>" for s in strings) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {M}><sheetData>{body}</sheetData></worksheet>")
+    return out.getvalue()
+
+
+SHEET = book([HEADER,
+              ["Files", "Cloud storage", "Drive", "Pat Owner", " operational "],
+              ["Network", "Wi-Fi", "To be confirmed", "Pat Owner", ""],
+              ["Files ", "Archive", "", "", "OFFLINE"],
+              ["Network", "VPN", "", "", "Back Monday"],
+              ["Network", "Back office", "", "", "Offline"]])
+
+
+def test_groups_keep_sheet_order_and_match_statuses():
+    files, network = services(SHEET, CONFIG)
+    assert [s["name"] for s in files["services"]] == ["Cloud storage", "Archive"]
+    assert files["services"][0]["status"] == {"label": "Fully operational", "level": "ok"}
+    assert files["services"][1]["status"]["level"] == "bad"
+    assert [s["name"] for s in network["services"]] == ["Wi-Fi", "VPN"]
+
+
+def test_blank_and_unknown_statuses_are_never_healthy():
+    wifi, vpn = services(SHEET, CONFIG)[1]["services"]
+    assert wifi == {"name": "Wi-Fi", "status": {"label": "Not set", "level": "idle"}}
+    assert vpn["status"] == {"label": "Back Monday", "level": "idle"}
+
+
+def test_other_columns_and_excluded_services_stay_private():
+    text = json.dumps(services(SHEET, CONFIG))
+    assert "Pat Owner" not in text and "Back office" not in text
+
+
+def test_a_moved_column_is_found_and_a_missing_one_is_an_error():
+    moved = book([["Status", "Service", "Area"], ["Offline", "Mail", "Talk"]])
+    assert services(moved, CONFIG)[0]["services"][0]["status"]["level"] == "bad"
+    with pytest.raises(ValueError, match="Status"):
+        services(book([["Area", "Service"], ["a", "b"]]), CONFIG)
+
+
+class Graph:
+    def __init__(self):
+        self.calls, self.tag, self.down = [], "1", False
+
+    def __call__(self, request):
+        self.calls.append(request)
+        if self.down:
+            raise OSError("no network")
+        if "oauth2" in request.full_url:
+            return b'{"access_token": "T", "expires_in": 3600}'
+        if "graph.microsoft.com" in request.full_url:
+            return json.dumps({"cTag": self.tag, "lastModifiedDateTime": "2030-01-01T00:00:00Z",
+                               "@microsoft.graph.downloadUrl": "https://files.example/x"}).encode()
+        assert not request.has_header("Authorization")
+        return SHEET
+
+
+def test_source_caches_rereads_on_change_and_keeps_the_last_good_copy(monkeypatch):
+    monkeypatch.setenv("AZURE_CLIENT_ID", "c")
+    monkeypatch.setenv("AZURE_CLIENT_SECRET", "s")
+    graph, now = Graph(), [1000.0]
+    source = Source(CONFIG, fetch=graph, clock=lambda: now[0])
+    assert source.read()["stale"] is False
+    assert len(graph.calls) == 3
+    source.read()
+    assert len(graph.calls) == 3
+    now[0] += 61
+    source.read()
+    assert len(graph.calls) == 4  # unchanged: metadata only
+    now[0] += 61
+    graph.tag = "2"
+    source.read()
+    assert len(graph.calls) == 6
+    graph.down = True
+    now[0] += 700
+    answer = source.read()
+    assert answer["stale"] is True and answer["groups"]
+
+
+def test_source_with_nothing_to_show_fails(monkeypatch):
+    monkeypatch.setenv("AZURE_CLIENT_ID", "c")
+    monkeypatch.setenv("AZURE_CLIENT_SECRET", "s")
+    graph = Graph()
+    graph.down = True
+    with pytest.raises(OSError):
+        Source(CONFIG, fetch=graph).read()
