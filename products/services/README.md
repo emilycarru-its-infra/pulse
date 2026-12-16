@@ -4,7 +4,7 @@ A plain service status page: one box per service area, a coloured status for eac
 search box and a filter per status. The list and the statuses come from an Excel workbook in
 SharePoint, so whoever can edit the workbook can update the page.
 
-- `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`, `context`).
+- `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`).
   Inside an iframe it leaves out the masthead and links to the full page.
 - `api/`: `GET /api/services`, an Azure Static Web Apps managed function (Python 3.11, no
   dependencies beyond `azure-functions`). Deploy `api/` with the site's `services.json` beside
@@ -18,7 +18,7 @@ SharePoint, so whoever can edit the workbook can update the page.
 - `statuses`: each with a `label`, a `level` (`ok`, `paused`, `warn` or `bad`), optional
   `aliases` and an optional `about`, which the page lists as its meaning.
 - `exclude`: service names to leave out. `note`: a line for the foot of the page.
-- `cacheSeconds` (60) and `staleSeconds` (600).
+- `cacheSeconds` (10, how often the workbook is checked for an edit; the page asks as often) and `staleSeconds` (600).
 
 A blank status shows as "Not set" and one the site has not configured shows in its own words,
 both grey. When the workbook cannot be read the page keeps the last good list and says when it
