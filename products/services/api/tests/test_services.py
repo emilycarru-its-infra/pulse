@@ -16,6 +16,7 @@ R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 CONFIG = {
     "tenant": "t", "drive": "b!d", "item": "i",
     "columns": {"area": "Area", "name": "Service", "about": "Systems", "status": "Status"},
+    "cacheSeconds": 60,
     "exclude": ["Back office"],
     "statuses": [{"label": "Fully operational", "level": "ok", "aliases": ["Operational"], "about": "Works"},
                  {"label": "Offline", "level": "bad"}],

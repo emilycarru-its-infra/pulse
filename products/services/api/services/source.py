@@ -61,7 +61,7 @@ class Source:
 
     def read(self) -> dict:
         with self.lock:
-            if self.clock() - self.tried >= self.config.get("cacheSeconds", 60):
+            if self.clock() - self.tried >= self.config.get("cacheSeconds", 10):
                 self.tried = self.clock()
                 try:
                     self._refresh()

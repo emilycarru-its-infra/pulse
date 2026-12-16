@@ -145,7 +145,7 @@ async function load() {
 $("search").addEventListener("input", filter);
 (async () => {
   const site = await fetch("/hub/site.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-  await Pulse.shell({ current: "services", title: site.title || "Service Status", context: site.context || "", hideOverview: true });
-  Pulse.poll(load, 60000);
+  await Pulse.shell({ current: "services", compact: true, title: site.title || "Service Status", hideOverview: true });
+  Pulse.poll(load, 10000);
 })();
 Pulse.masonry($("areas"));
