@@ -17,6 +17,7 @@ SharePoint, so whoever can edit the workbook can update the page.
   Headers are matched by name, so columns can move. No other column leaves the API.
 - `statuses`: each with a `label`, a `level` (`ok`, `paused`, `warn` or `bad`), optional
   `aliases` and an optional `about`, which the page lists as its meaning.
+- `icons`: optional, a service area's name to one of the icon names in `web/services.js`.
 - `exclude`: service names to leave out. `note`: a line for the foot of the page.
 - `cacheSeconds` (10, how often the workbook is checked for an edit; the page asks as often) and `staleSeconds` (600).
 

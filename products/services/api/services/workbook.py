@@ -102,4 +102,6 @@ def services(data: bytes, config: dict) -> list[dict]:
         groups.setdefault(cell(row, "area") or "Other", []).append(item)
     if not groups:
         raise ValueError("The sheet lists no services")
-    return [{"name": name, "services": items} for name, items in groups.items()]
+    icons = {k.casefold(): v for k, v in config.get("icons", {}).items()}
+    return [{"name": name, "services": items, **({"icon": icons[name.casefold()]} if name.casefold() in icons else {})}
+            for name, items in groups.items()]
