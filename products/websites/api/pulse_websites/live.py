@@ -471,9 +471,19 @@ class LiveSource:
             checks["HTTP"] = {k: probe.get(k) for k in ("source", "state", "at", "reason")}
             heard.append(probe_at)
             facts = {**facts, "http_status": probe.get("http_status"), "response_ms": probe.get("response_ms")}
-            probe_state = ALERT_TO_STATE[probe["state"]]
-            rank = {"unknown": -1, "up": 0, "degraded": 1, "down": 2}
-            state = max((state, probe_state), key=rank.get)
+            monitor = checks.get("Site24x7") or {}
+            monitor_at = _parse_time(monitor.get("at"))
+            if (
+                probe.get("reason") == "restricted"
+                and monitor.get("state") == "ok"
+                and monitor_at
+                and now - monitor_at <= STALE
+            ):
+                checks["HTTP"]["state"] = "restricted"
+            else:
+                probe_state = ALERT_TO_STATE[probe["state"]]
+                rank = {"unknown": -1, "up": 0, "degraded": 1, "down": 2}
+                state = max((state, probe_state), key=rank.get)
         last = max(heard) if heard else None
         return {
             "state": state,

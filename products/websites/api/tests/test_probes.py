@@ -48,3 +48,25 @@ def test_individual_probe_has_its_own_state_and_does_not_erase_hosting():
         ]
         == "unknown"
     )
+
+
+def test_restricted_probe_is_informational_only_with_fresh_independent_uptime():
+    for monitor_age, status, expected_state, expected_check in (
+        (timedelta(minutes=40), 403, "up", "restricted"),
+        (timedelta(hours=3), 403, "degraded", "warn"),
+        (timedelta(minutes=40), 500, "down", "down"),
+        (timedelta(minutes=40), 429, "degraded", "warn"),
+    ):
+        store = live.MemoryStore()
+        store.put_push("main", {
+            "state": "up",
+            "last_check": NOW.isoformat(),
+            "checks": [{"source": "Site24x7", "state": "ok", "at": (NOW - monitor_age).isoformat()}],
+        })
+        store.put_probe("main", probes.check(
+            {"url": "https://www.example.edu/"}, opener=Opener(status), now=NOW
+        ))
+        result = live.LiveSource(store)({"id": "main"}, {}, NOW)
+        assert result["state"] == expected_state
+        assert result["facts"]["http_status"] == status
+        assert result["checks"][0]["state"] == expected_check

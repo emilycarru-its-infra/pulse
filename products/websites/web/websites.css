@@ -59,6 +59,8 @@ main.doc.wide > * { width: auto; margin-left: 24px; margin-right: 24px; }
 .tag.degraded::after { content: "!"; }
 .tag.down { background: var(--bad); color: #fff; }
 .tag.down::after { content: "×"; font-size: 17px; }
+.tag.restricted { background: var(--surface-2); color: var(--text-secondary); }
+.tag.restricted::after { content: "–"; }
 .tag.unknown { background: var(--surface-2); color: var(--text-muted); }
 .tag.unknown::after { content: "?"; }
 
