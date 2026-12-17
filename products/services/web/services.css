@@ -12,14 +12,20 @@ main.doc.product-page { padding-bottom: 32px; }
   background: color-mix(in srgb, var(--banner, #eddb00) 28%, var(--surface-1)); color: var(--text-primary);
   border: 2px solid var(--banner, #eddb00);
 }
+.banner button {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.banner button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .chip.paused { color: var(--paused); }
 /* A status in the site's own words can be long. */
 .chip { white-space: normal; text-align: left; }
 .chip::before { flex: none; }
 
-.overall { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; padding: 14px 16px; margin-bottom: 14px; }
+.overall { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 14px 16px; margin-bottom: 14px; }
 .overall h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.overall .fine { margin-left: auto; }
 .overall h2::before {
   content: ""; display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 10px;
   background: var(--idle); vertical-align: 1px;
@@ -53,6 +59,7 @@ main.doc.product-page { padding-bottom: 32px; }
 .service:first-child { border-top: 0; }
 .service .name { font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .service .about { grid-column: 1; font-size: 12px; line-height: 1.35; }
+.service .details { grid-column: 1 / -1; grid-row: 3; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .service .chip { grid-column: 2; grid-row: 1 / span 2; max-width: 170px; font-size: 11px; }
 
 .meanings { margin-top: 24px; }
@@ -64,6 +71,8 @@ main.doc.product-page { padding-bottom: 32px; }
 .embedded .full { display: inline; }
 
 @media (max-width: 700px) {
-  .overall h2 { font-size: 20px; }
+  .overall h2 { font-size: 20px; flex-basis: 100%; }
+  .overall .fine { margin-left: 0; }
+  .overall .segmented { margin-left: auto; }
   #search { flex-basis: 100%; max-width: none; height: 44px; font-size: 16px; }
 }
