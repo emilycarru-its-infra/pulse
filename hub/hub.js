@@ -194,8 +194,8 @@ function render(data, products, summaries) {
     const det = el("details", "group card");
     det.dataset.group = g.name;
     det.open = expanded.get(g.name) ?? true;
-    const sum = el("summary");
-    sum.append(el("h3", null, g.name), chip(level, level === "ok" ? "Operational" : `${levels.filter((l) => l !== "ok").length} affected`));
+    const sum = el("summary", "area-heading");
+    sum.append(...Pulse.areaIcon(g.icon), el("h3", null, g.name), chip(level, level === "ok" ? "Operational" : `${levels.filter((l) => l !== "ok").length} affected`));
     det.append(sum);
     for (const c of g.components || []) {
       const { days, uptime } = history(c, list, now);
@@ -235,7 +235,7 @@ function render(data, products, summaries) {
 }
 
 (async () => {
-  const brand = await Pulse.shell({ current: "hub", hideCurrent: true, context: "Shared university systems, right now and over the last 90 days" });
+  const brand = await Pulse.shell({ current: "hub", compact: true, hideOverview: true });
   if (brand.foot) document.getElementById("foot").textContent = brand.foot;
   const products = await fetch("/hub/products.json").then((r) => r.json()).catch(() => []);
   Pulse.poll(async () => {

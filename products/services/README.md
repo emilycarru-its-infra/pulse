@@ -4,7 +4,8 @@ A plain service status page: one box per service area, a coloured status for eac
 search box and a filter per status. The list and the statuses come from an Excel workbook in
 SharePoint, so whoever can edit the workbook can update the page.
 
-- `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`).
+- `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`, and
+  optional `hosts`, which sends a host name to another path, such as a draft).
   Inside an iframe it leaves out the masthead and links to the full page.
 - `api/`: `GET /api/services`, an Azure Static Web Apps managed function (Python 3.11, no
   dependencies beyond `azure-functions`). Deploy `api/` with the site's `services.json` beside
@@ -17,7 +18,7 @@ SharePoint, so whoever can edit the workbook can update the page.
   Headers are matched by name, so columns can move. No other column leaves the API.
 - `statuses`: each with a `label`, a `level` (`ok`, `paused`, `warn` or `bad`), optional
   `aliases` and an optional `about`, which the page lists as its meaning.
-- `icons`: optional, a service area's name to one of the icon names in `web/services.js`.
+- `icons`: optional, a service area's name to one of the icon names in `core/web/service-areas.js`.
 - `exclude`: service names to leave out. `note`: a line for the foot of the page.
 - `banner`: the name of a sheet whose cell A2 is shown across the top of the page. An empty cell,
   or no such sheet, shows nothing. A theme can set its colour with `--banner`.
