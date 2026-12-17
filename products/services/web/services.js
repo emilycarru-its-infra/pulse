@@ -62,8 +62,13 @@ function render() {
   $("overall").className = `overall card ${state}`;
   $("overall-title").textContent = title;
 
-  if (chosen && !list.some((c) => c.label === chosen)) chosen = "";
-  $("filters").replaceChildren(...list.map((c) => {
+  // Every configured status has a filter, worst first, even when no service has it now.
+  const filters = (data.statuses || []).map((s) => ({
+    label: s.label, level: level(s.level), n: list.find((c) => c.label === s.label)?.n ?? 0 })).reverse();
+  filters.push(...list.filter((c) => !filters.some((f) => f.label === c.label)));
+  if (chosen && !filters.some((c) => c.label === chosen)) chosen = "";
+  const focused = document.activeElement?.closest?.("#filters button")?.dataset.status;
+  $("filters").replaceChildren(...filters.map((c) => {
     const b = el("button", `chip ${c.level}`, c.label);
     b.type = "button";
     b.dataset.status = c.label;
@@ -71,6 +76,7 @@ function render() {
     b.addEventListener("click", () => { chosen = chosen === c.label ? "" : c.label; filter(); });
     return b;
   }));
+  if (focused) [...$("filters").children].find((b) => b.dataset.status === focused)?.focus();
 
   $("areas").replaceChildren(...data.groups.map((g) => {
     const card = el("section", "area card");
