@@ -479,7 +479,7 @@ class LiveSource:
                 and monitor_at
                 and now - monitor_at <= STALE
             ):
-                checks["HTTP"]["state"] = "restricted"
+                checks["HTTP"]["informational"] = True
             else:
                 probe_state = ALERT_TO_STATE[probe["state"]]
                 rank = {"unknown": -1, "up": 0, "degraded": 1, "down": 2}

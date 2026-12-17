@@ -598,12 +598,13 @@ function renderDetails(w, pluginSummary) {
     const ul = el("ul");
     for (const c of w.checks) {
       const li = el("li");
+      const checkState = c.informational && c.reason === "restricted" ? "restricted" : c.state;
       li.append(
-        el("span", `tag ${CHECK_TAG[c.state]}`),
+        el("span", `tag ${CHECK_TAG[checkState]}`),
         el(
           "span",
           null,
-          `${c.source} · ${CHECK_WORD[c.state]}${c.reason === "restricted" && c.state !== "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${c.source === "Kinsta" ? "feed published " : ""}${ago(c.at)}` : ""}`,
+          `${c.source} · ${CHECK_WORD[checkState]}${c.reason === "restricted" && checkState !== "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${c.source === "Kinsta" ? "feed published " : ""}${ago(c.at)}` : ""}`,
         ),
       );
       ul.append(li);
