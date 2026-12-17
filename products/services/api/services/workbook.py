@@ -102,15 +102,17 @@ def services(data: bytes, config: dict) -> list[dict]:
         item = {"name": name, "status": _match(cell(row, "status"), config["statuses"])}
         if not BLANK.fullmatch(about):
             item["about"] = about
-        planned.append((item, cell(row, "upcoming")))
+        planned.append((item, cell(row, "upcoming"), cell(row, "details")))
         groups.setdefault(cell(row, "area") or "Other", []).append(item)
     if not groups:
         raise ValueError("The sheet lists no services")
     # With one upcoming status filled in, every service gets one, so a blank reads as undecided
     # and not as unaffected.
-    if any(not BLANK.fullmatch(text) for _, text in planned):
-        for item, text in planned:
-            item["upcoming"] = (dict(UNDECIDED) if BLANK.fullmatch(text) else _match(text, config["statuses"]))
+    if any(not BLANK.fullmatch(text) for _, text, _ in planned):
+        for item, text, details in planned:
+            item["upcoming"] = dict(UNDECIDED) if BLANK.fullmatch(text) else _match(text, config["statuses"])
+            if not BLANK.fullmatch(details):
+                item["upcoming"]["details"] = details[:300]
     icons = {k.casefold(): v for k, v in config.get("icons", {}).items()}
     return [{"name": name, "services": items, **({"icon": icons[name.casefold()]} if name.casefold() in icons else {})}
             for name, items in groups.items()]

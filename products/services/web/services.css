@@ -59,6 +59,7 @@ main.doc.product-page { padding-bottom: 32px; }
 .service:first-child { border-top: 0; }
 .service .name { font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .service .about { grid-column: 1; font-size: 12px; line-height: 1.35; }
+.service .details { grid-column: 1 / -1; grid-row: 3; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .service .chip { grid-column: 2; grid-row: 1 / span 2; max-width: 170px; font-size: 11px; }
 
 .meanings { margin-top: 24px; }

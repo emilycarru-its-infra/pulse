@@ -105,10 +105,11 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
       const ul = el("ul");
       for (const s of g.services) {
         const li = el("li", "service");
-        li.dataset.text = plain([g.name, s.name, s.about, statusOf(s).label].join(" "));
+        li.dataset.text = plain([g.name, s.name, s.about, statusOf(s).label, statusOf(s).details].join(" "));
         li.dataset.status = statusOf(s).label;
         li.append(el("span", "name", s.name), el("span", `chip ${level(statusOf(s).level)}`, statusOf(s).label));
         if (s.about) li.append(el("span", "about fine", s.about));
+        if (statusOf(s).details) li.append(el("span", "details", statusOf(s).details));
         ul.append(li);
       }
       const heading = el("h2", "area-heading");

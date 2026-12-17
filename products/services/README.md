@@ -22,6 +22,7 @@ SharePoint, so whoever can edit the workbook can update the page.
   An optional `upcoming` column holds the status each service will have, such as during a planned
   shutdown. Once one is filled in, the page gets a Current / Upcoming switch and the banner a link
   to the upcoming list, where a blank reads "To be confirmed". Clear the column to remove both.
+  An optional `details` column explains the upcoming status in a few words.
 - `statuses`: each with a `label`, a `level` (`ok`, `paused`, `warn` or `bad`), optional
   `aliases` and an optional `about`, which the page lists as its meaning.
 - `icons`: optional, a service area's name to one of the icon names in `core/web/service-areas.js`.
