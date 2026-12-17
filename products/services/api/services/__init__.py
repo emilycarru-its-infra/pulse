@@ -17,15 +17,24 @@ CONFIG = Path(__file__).resolve().parent.parent / "services.json"
 _source = None
 
 
-def main(req: func.HttpRequest) -> func.HttpResponse:
+def config() -> dict:
+    return json.loads(CONFIG.read_text(encoding="utf-8"))
+
+
+def answer(headers: dict | None = None) -> func.HttpResponse:
+    """The current list, or a 503 when it has never been read."""
     global _source
     try:
         if _source is None:
-            _source = Source(json.loads(CONFIG.read_text(encoding="utf-8")))
+            _source = Source(config())
         body, code = _source.read(), 200
     except Exception:
         # The reason can name the workbook, so it goes to the log and not to the page.
         logging.exception("The service list could not be read")
         body, code = {"error": "unavailable"}, 503
     return func.HttpResponse(json.dumps(body, ensure_ascii=False), status_code=code,
-                             mimetype="application/json", headers={"Cache-Control": "no-store"})
+                             mimetype="application/json", headers={"Cache-Control": "no-store", **(headers or {})})
+
+
+def main(req: func.HttpRequest) -> func.HttpResponse:
+    return answer()

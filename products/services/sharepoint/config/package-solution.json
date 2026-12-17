@@ -1,0 +1,40 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "pulse-service-status",
+    "id": "b7a4b8b1-7f0e-4f2f-9b63-2f5f0d3c9a11",
+    "version": "1.0.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": false,
+    "isDomainIsolated": false,
+    "developer": {
+      "name": "Pulse",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.23.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Service status"
+      },
+      "longDescription": {
+        "default": "Shows the status of each service inside a SharePoint page."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "Service status",
+        "description": "Adds the service status web part.",
+        "id": "0d6c3f58-5c7b-4d55-8f5e-6a2f1f6b7c22",
+        "version": "1.0.0.0"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/pulse-service-status.sppkg"
+  }
+}
