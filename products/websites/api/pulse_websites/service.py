@@ -5,7 +5,10 @@ Health comes from a source: the simulator, or what the monitoring systems posted
 the hub read status() and summary(); neither knows which source answered.
 """
 
+from collections import defaultdict
 from datetime import UTC, datetime
+
+from . import plugin_observations
 
 STATES = ["up", "degraded", "down", "unknown"]
 SEVERITY = {"up": 0, "unknown": 1, "degraded": 2, "down": 3}
@@ -30,21 +33,31 @@ def _iso(dt: datetime) -> str:
 
 
 class WebsitesService:
-    def __init__(self, catalog: dict, source, title: str = "Websites"):
+    def __init__(self, catalog: dict, source, title: str = "Websites", plugin_store=None):
         """source(website, group, now) returns the website's health: state, checks, alerts and
         facts, as pulse_websites.simulate.health does."""
         self.catalog = catalog
         self.source = source
         self.title = title
+        self.plugin_store = plugin_store
         self.groups = {g["id"]: g for g in catalog.get("groups", [])}
 
     def status(self, now: datetime | None = None) -> dict:
         now = now or datetime.now(UTC)
+        plugins = defaultdict(list)
+        if self.plugin_store is not None:
+            for wid, item in self.plugin_store.rows(now):
+                plugins[wid].append(item)
         websites = []
         for w in self.catalog.get("websites", []):
             group = self.groups.get(w.get("group"), {})
             health = self.source(w, group, now)
-            websites.append({**{k: w[k] for k in PUBLIC if k in w}, **health})
+            entry = {**{k: w[k] for k in PUBLIC if k in w}, **health}
+            if w["id"] in plugins:
+                entry["plugin_inventory"] = plugin_observations.merge(
+                    w.get("plugin_inventory"), plugins[w["id"]], now
+                )
+            websites.append(entry)
 
         by_id = {w["id"]: w for w in websites}
         shared_fields = (
