@@ -34,7 +34,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import azure.functions as func
-from pulse_websites import auth, live
+from pulse_websites import auth, live, plugin_observations
 from pulse_websites.service import WebsitesService
 from pulse_websites.simulate import health
 
@@ -63,6 +63,11 @@ def store():
 
 
 @lru_cache(maxsize=1)
+def plugin_store():
+    return plugin_observations.Store(getattr(store(), "health", None))
+
+
+@lru_cache(maxsize=1)
 def matcher() -> live.Matcher:
     return live.Matcher(catalog())
 
@@ -75,7 +80,7 @@ def service() -> WebsitesService:
     title = os.environ.get("PULSE_TITLE", "Websites")
     if kind == "sample":
         return WebsitesService({**catalog(), "sample": True}, health, title)
-    return WebsitesService(catalog(), live.LiveSource(store()), title)
+    return WebsitesService(catalog(), live.LiveSource(store()), title, plugin_store())
 
 
 def _json(code: int, obj) -> func.HttpResponse:
@@ -132,8 +137,19 @@ def ingest_health(req: func.HttpRequest) -> func.HttpResponse:
         )
     except auth.Unauthorized:
         return _json(401, {"error": "unauthorized"})
+    body = _body(req)
+    now = datetime.now(UTC)
     try:
-        websites = live.parse_push(_body(req), datetime.now(UTC))
+        if isinstance(body, dict) and body.get("contract") == plugin_observations.CONTRACT:
+            observations = plugin_observations.parse(body, now)
+            matched = 0
+            for site_id, value, data in observations:
+                wid = matcher().site.get(site_id)
+                if wid is not None:
+                    plugin_store().put(wid, value, data)
+                    matched += 1
+            return _json(202, {"matched": matched, "unmatched": len(observations) - matched})
+        websites = live.parse_push(body, now)
     except live.ContractError as e:
         return _json(400, {"error": str(e)})
     return _json(202, live.record_push(store(), matcher(), websites))
