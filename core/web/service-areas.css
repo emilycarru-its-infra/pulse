@@ -1,0 +1,23 @@
+/* Shared by the pages that list services by area: the tall masthead, and a shaded heading with an
+   icon (service-areas.js) for each area. */
+
+/* The masthead is one full-width row, its links and the access lock the same height. */
+@media (min-width: 701px) {
+  .masthead.compact .logo { width: auto; height: 44px; }
+  .masthead.compact .masthead-nav > *, .access-trigger {
+    box-sizing: border-box; height: 44px; border: 2px solid var(--border-interactive, #808b88); border-radius: 6px;
+  }
+  .masthead.compact .masthead-nav > * { min-width: clamp(84px, 9vw, 130px); padding: 0 16px; font-size: 14px; }
+  .access-trigger { width: 44px; padding: 10px; color: var(--text-primary); }
+  .masthead.compact { gap: 8px; }
+  .masthead.compact .masthead-text { margin-left: 16px; }
+}
+
+.area-heading {
+  display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+  font-size: 17px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; background: var(--surface-2);
+}
+.area-icon svg {
+  display: block; width: 22px; height: 22px; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+}

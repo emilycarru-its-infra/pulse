@@ -14,7 +14,8 @@ The site supplies two files next to the page:
 
 In `status.json`:
 
-- `groups` lists systems by group. Each system has an `id`, a `name`, and optionally
+- `groups` lists systems by group. A group has a `name` and an optional `icon`, one of the names in
+  `core/web/service-areas.js`. Each system has an `id`, a `name`, and optionally
   `about`, `href` and `history`, which holds extra past days (`daysAgo`, `level` warn, bad
   or maint, `minutes`, `note`).
 - `incidents` have a `title`, an `impact` (minor, major or maintenance), the `components`
