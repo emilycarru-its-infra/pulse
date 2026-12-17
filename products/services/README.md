@@ -7,6 +7,9 @@ SharePoint, so whoever can edit the workbook can update the page.
 - `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`, and
   optional `hosts`, which sends a host name to another path, such as a draft).
   Inside an iframe it leaves out the masthead and links to the full page.
+- `sharepoint/`: the same list as a SharePoint web part, drawn in the page with no iframe and no
+  second sign-in. `node build-ui.mjs <settings.json> <tokens.css> <version>`, then `npm ci` and
+  `npm run build` with Node 22, writes `sharepoint/solution/pulse-service-status.sppkg`.
 - `api/`: `GET /api/services`, an Azure Static Web Apps managed function (Python 3.11, no
   dependencies beyond `azure-functions`). Deploy `api/` with the site's `services.json` beside
   `host.json`.
@@ -32,3 +35,14 @@ The API signs in as the application in `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRE
 the Microsoft Graph application permission `Files.SelectedOperations.Selected` and a `read`
 grant on that one file. It does no authorization itself: set the allowed roles for `/api/*` in
 `staticwebapp.config.json`.
+
+`POST /api/embedded` gives the same answer to a page on another site, such as the web part. A browser
+withholds this site's cookies there, so the page sends an Entra access token for this site's
+application as the request body. It needs `embed` in `services.json`:
+
+- `origins`: the pages that may ask. `clients`: the application ids the token may come through,
+  such as SharePoint's. `scope`: the delegated permission it must carry.
+
+Expose that scope on the application with access token version 2, grant it to the client, require
+user assignment so only the people you assign can get a token, and allow anonymous `POST` on
+`/api/embedded` alone in `staticwebapp.config.json`.

@@ -77,6 +77,24 @@ jobs:
       - run: pip install pytest -r products/services/api/requirements.txt
       - run: pytest -q products/services/api
       - run: node --check products/services/web/services.js
+      - run: node --check products/services/web/service-list.js
+
+  services-sharepoint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: products/services/sharepoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: |
+          echo '{"resource":"api://example","endpoint":"https://status.example.org/api/embedded","page":"https://status.example.org/"}' > "$RUNNER_TEMP/settings.json"
+          node build-ui.mjs "$RUNNER_TEMP/settings.json" ../../../core/web/theme/tokens.css
+          npm run build
+          test -s sharepoint/solution/pulse-service-status.sppkg
 
   software-api:
     runs-on: ubuntu-latest
