@@ -151,6 +151,22 @@ test('plugins are searchable with shared scope, stale evidence and unknown vulne
   assert.match(text,/Network active/);
 });
 
+test('Kinsta feed publication is not presented as the start of a warning', () => {
+  const {run} = page();
+  const details = run(`const at = new Date().toISOString();
+    Object.assign(data.websites[0], {
+      alerts: [
+        {source: 'Kinsta', severity: 'warning', text: 'Vulnerability reported', since: at},
+        {source: 'Site24x7', severity: 'critical', text: 'Monitor down', since: at}
+      ],
+      checks: [{source: 'Kinsta', state: 'warn', at}]
+    });
+    renderDetails(data.websites[0]).textContent`);
+  assert.doesNotMatch(details, /Vulnerability reported · since/);
+  assert.match(details, /Monitor down · since/);
+  assert.match(details, /Kinsta · Warning · feed published just now/);
+});
+
 test('details format sizes, durations, counts and dates for readers', () => {
   const {run}=page();
   assert.equal(run('fact("bandwidth_bytes_24h",134723654)'), '134.7 MB');

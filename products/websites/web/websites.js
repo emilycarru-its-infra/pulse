@@ -586,7 +586,7 @@ function renderDetails(w, pluginSummary) {
         el(
           "span",
           null,
-          `${a.source}: ${a.text}${a.since ? ` · since ${ago(a.since)}` : ""}`,
+          `${a.source}: ${a.text}${a.since && a.source !== "Kinsta" ? ` · since ${ago(a.since)}` : ""}`,
         ),
       );
       ul.append(li);
@@ -603,7 +603,7 @@ function renderDetails(w, pluginSummary) {
         el(
           "span",
           null,
-          `${c.source} · ${CHECK_WORD[c.state]}${c.reason === "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${ago(c.at)}` : ""}`,
+          `${c.source} · ${CHECK_WORD[c.state]}${c.reason === "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${c.source === "Kinsta" ? "feed published " : ""}${ago(c.at)}` : ""}`,
         ),
       );
       ul.append(li);
