@@ -20,7 +20,8 @@ main.doc.product-page { padding-bottom: 32px; }
 
 .banner {
   margin: 0 0 14px; padding: 12px 16px; border-radius: 6px; font-size: 15px; font-weight: 700; line-height: 1.45;
-  background: var(--text-primary); color: var(--page);
+  background: color-mix(in srgb, var(--banner, #eddb00) 28%, var(--surface-1)); color: var(--text-primary);
+  border: 2px solid var(--banner, #eddb00);
 }
 
 .chip.paused { color: var(--paused); }
