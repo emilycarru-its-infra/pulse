@@ -138,3 +138,19 @@ main.doc.wide > * { width: auto; margin-left: 24px; margin-right: 24px; }
 .plugin-advisory .advisory-action { font-weight: 600; }
 .plugin-table th:first-child, .plugin-table td:first-child { width: 30%; }
 .plugin-table .plugin-version { width: 20%; }
+
+/* A single expanded result keeps the summary readable and gives plugins their own column. */
+.website-card:has(.details-single) > .row { background: var(--surface-1); }
+.website-card:has(.details-single) > .row:hover { background: var(--surface-2); }
+.details-single { display: grid; gap: 24px; }
+.details-single > div { min-width: 0; }
+.website-overview > h4:first-child,
+.website-plugins h4:first-child { margin-top: 0; }
+.website-plugin-summary { display: grid; gap: 12px; margin-bottom: 24px; }
+.website-plugin-summary > h4 { margin-bottom: 0; }
+.website-plugin-summary .plugin-warning { overflow-wrap: anywhere; }
+.website-plugin-summary .warning { color: var(--warn); }
+@media (min-width: 960px) {
+  .details-single { grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); }
+  .website-plugins { border-inline-start: 1px solid var(--hair); padding-inline-start: 24px; }
+}

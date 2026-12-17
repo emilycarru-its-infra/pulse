@@ -174,6 +174,33 @@ test('expanded cards span two columns without overlapping neighbours and clamp o
   assert.ok(nodes.groups.children.every(c=>c.style.gridColumn==='1 / span 1'));
 });
 
+test('a single expanded result fills the grid and separates traffic from plugin details', () => {
+  const {run, nodes} = page('?q=art&site=path');
+  run(`Object.assign(data.websites[2], {
+    lastCheck: new Date().toISOString(),
+    facts: { visits_24h: 150, analytics_at: new Date().toISOString() },
+    plugin_inventory: { environments: [{
+      name: 'live', is_live: true, status: 'complete', collected_at: new Date().toISOString(),
+      plugins: [{ slug: 'example-gallery', version: '4.0', is_version_vulnerable: true }]
+    }] }
+  }); renderGroups();`);
+  const card = nodes.groups.children[0];
+  const [overview, plugins] = card.lastChild.children;
+  assert.equal(card.lastChild.className, 'details details-single');
+  assert.match(card.firstElementChild.textContent, /Health checked/);
+  assert.doesNotMatch(card.firstElementChild.textContent, /24 h|example-gallery/);
+  assert.match(overview.textContent, /24-hour reporting window.*Traffic collected/);
+  assert.match(plugins.textContent, /Plugin security findings.*Plugin inventory collected/);
+  run('requestAnimationFrame=fn=>{fn();return 1;}; cancelAnimationFrame=()=>{}; getComputedStyle=()=>({columnGap:"12px",getPropertyValue:()=>"320px"});');
+  nodes.groups.clientWidth = 1000;
+  card.getBoundingClientRect = () => ({height: 100});
+  run('scheduleLayout()');
+  assert.equal(card.style.gridColumn, '1 / span 3');
+  run('pick(null)');
+  assert.equal(card.firstElementChild.attributes['aria-expanded'], 'false');
+  assert.match(card.firstElementChild.textContent, /150 visits in 24 h/);
+});
+
 test('collapsed cards show flagged plugin versions and deduplicate environment findings', () => {
   const {run,nodes}=page();
   run(`data.websites[0].plugin_inventory={environments:[

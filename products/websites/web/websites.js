@@ -341,7 +341,8 @@ function scheduleLayout(position) {
     const columns = Math.max(1, Math.floor((list.clientWidth + gap) / (minimum + gap)));
     let cursor = 0;
     const placements = cards.map(card => {
-      const span = card.className === "empty-state" ? columns :
+      const span = card.className === "empty-state" || (cards.length === 1 &&
+        card.firstElementChild?.getAttribute("aria-expanded") === "true") ? columns :
         Math.min(columns, card.firstElementChild?.getAttribute("aria-expanded") === "true" ? 2 : 1);
       if (cursor + span > columns) cursor = 0;
       const column = cursor;
@@ -508,9 +509,10 @@ function renderRelationships(w) {
   return section;
 }
 
-function renderDetails(w) {
-  const box = el("section", "details");
-  box.id = `details-${w.id}`;
+function renderDetails(w, pluginSummary) {
+  const details = el("section", pluginSummary ? "details details-single" : "details");
+  details.id = `details-${w.id}`;
+  const box = pluginSummary ? el("div", "website-overview") : details;
   const dl = el("dl");
   const add = (label, value) => {
     if (value) {
@@ -534,7 +536,7 @@ function renderDetails(w) {
   box.append(renderRelationships(w));
   const traffic = FACTS.filter(([key]) => key.endsWith("_24h") && w.facts?.[key] != null);
   if (traffic.length) {
-    box.append(el("h4", null, "Traffic · past 24 hours"));
+    box.append(el("h4", null, "Traffic in the 24-hour reporting window"));
     const metrics = el("dl", "traffic-metrics");
     for (const [key, label] of traffic)
       metrics.append(el("dt", null, label.replace(" (24 hours)", "")), el("dd", null, fact(key, w.facts[key])));
@@ -542,7 +544,7 @@ function renderDetails(w) {
     if (w.facts.analytics_from && w.facts.analytics_to)
       box.append(el("p", "observation-time", `${dateTime(w.facts.analytics_from)} – ${dateTime(w.facts.analytics_to)}`));
     if (w.facts.analytics_at)
-      box.append(el("p", "observation-time", `Collected ${dateTime(w.facts.analytics_at)}`));
+      box.append(el("p", "observation-time", `Traffic collected ${dateTime(w.facts.analytics_at)}`));
   }
   box.append(el("h4", null, "Latest check"));
   const checked = el("dl");
@@ -550,7 +552,7 @@ function renderDetails(w) {
     if (w.facts?.[key] != null) checked.append(el("dt", null, label), el("dd", null, fact(key, w.facts[key])));
   checked.append(el("dt", null, "Checked"), el("dd", null, w.lastCheck ? `${dateTime(w.lastCheck)} · ${ago(w.lastCheck)}` : "No check received"));
   box.append(checked);
-  box.append(renderPlugins(w));
+  if (!pluginSummary) box.append(renderPlugins(w));
   if (w.hosting) {
     box.append(el("h4", null, `Shared ${w.hosting.name} hosting`));
     const shared = el("dl");
@@ -608,7 +610,13 @@ function renderDetails(w) {
     }
     box.append(ul);
   }
-  return box;
+  if (pluginSummary) {
+    const plugins = el("div", "website-plugins");
+    if (pluginSummary.children.length) plugins.append(pluginSummary);
+    plugins.append(renderPlugins(w));
+    details.append(box, plugins);
+  }
+  return details;
 }
 
 function renderPlugins(w) {
@@ -624,7 +632,7 @@ function renderPlugins(w) {
     section.append(el("p", null, "Shared network inventory. Activation shown is network or main-site status; individual subsite activation has not been collected."));
   for (const env of environments) {
     const fresh = env.collected_at && Number.isFinite(Date.parse(env.collected_at)) && Date.now() - Date.parse(env.collected_at) <= 30 * 3600000;
-    const label = env.status === "complete" && fresh ? "Collected" : env.status === "complete" ? "Stale inventory" : "Incomplete inventory";
+    const label = env.status === "complete" && fresh ? "Plugin inventory collected" : env.status === "complete" ? "Stale inventory" : "Incomplete inventory";
     const environmentName = env.name === "live" ? "Live" : env.name;
     section.append(el("h4", null, `${environmentName}${env.is_live && env.name !== "live" ? " · live" : ""} · ${(env.plugins || []).length} plugin${(env.plugins || []).length === 1 ? "" : "s"}`));
     const source = {"kinsta-wp-cli": "Kinsta WP-CLI", "kinsta-api": "Kinsta API"}[env.source] || env.source || "Not reported";
@@ -632,7 +640,7 @@ function renderPlugins(w) {
     section.append(el("p", "observation-time", `${label}${env.collected_at ? ` · ${dateTime(env.collected_at)}` : " · no collection time"}`));
     const providerAt = Date.parse(env.provider_scanned_at);
     const providerValid = Number.isFinite(providerAt) && providerAt > 0;
-    section.append(el("p", "observation-time", providerValid ? `Provider check: ${dateTime(providerAt)}${Date.now() - providerAt > 30 * 3600000 ? " · stale" : ""}` : "Provider security check unavailable"));
+    section.append(el("p", "observation-time", providerValid ? `Provider security scan · ${dateTime(providerAt)}${Date.now() - providerAt > 30 * 3600000 ? " · stale" : ""}` : "Provider security check unavailable"));
     const table = el("table", "plugin-table");
     table.setAttribute("aria-label", `${environmentName} installed plugins`);
     const head = el("thead");
@@ -667,13 +675,14 @@ function renderPlugins(w) {
 
 function renderSecurityCell(p) { const cell = el("td"); cell.append(renderPluginSecurity(p)); return cell; }
 
-function row(w) {
+function row(w, soleResult = false) {
   const li = el("li", "website-card");
   li.dataset.websiteId = w.id;
   li.id = `website-${w.id}`;
   const b = el("button", "row");
   b.type = "button";
   const open = ui.picked === w.id;
+  const pluginSummary = open && soleResult ? el("section", "website-plugin-summary") : null;
   b.setAttribute("aria-expanded", String(open));
   b.setAttribute("aria-controls", `details-${w.id}`);
   b.append(el("span", `tag ${w.state}`));
@@ -701,9 +710,9 @@ function row(w) {
   }
   if (w.facts?.http_status) side.append(el("span", null, `HTTP ${w.facts.http_status}`));
   if (w.hosting && versions) side.append(el("span", null, `Shared ${w.hosting.name} hosting`));
-  if (w.facts?.visits_24h != null)
-    side.append(el("span", null, `${w.facts.visits_24h.toLocaleString()} visits · 24 h`));
-  side.append(el("span", "when", w.lastCheck ? ago(w.lastCheck) :
+  if (!pluginSummary && w.facts?.visits_24h != null)
+    side.append(el("span", null, `${w.facts.visits_24h.toLocaleString()} visits in 24 h`));
+  side.append(el("span", "when", w.lastCheck ? `Health checked ${ago(w.lastCheck)}` :
     w.network ? "No individual check received" : "No checks received"));
   b.append(who, side);
   const children = subsites(w);
@@ -711,7 +720,11 @@ function row(w) {
   if (w.matchingWebsites) b.append(el("span", "alert installation-scope", `${w.matchingWebsites.length} matching website${w.matchingWebsites.length === 1 ? "" : "s"} · Status shown is the installation’s own check`));
   if (w.hosting) b.append(el("span", "alert installation-scope", `Patch parent: ${w.hosting.hostname || w.hosting.name}`));
   const plugins = cardPlugins(w);
-  if (plugins.length) b.append(el("span", "alert plugin-location", `WordPress plugins · ${pluginLocation(w)}`));
+  const summary = pluginSummary || b;
+  if (plugins.length) {
+    if (pluginSummary) summary.append(el("h4", null, "Plugin security findings"));
+    else summary.append(el("span", "alert plugin-location", `WordPress plugins · ${pluginLocation(w)}`));
+  }
   const flagged = plugins.filter(p => p.flagged.size);
   for (const {plugin, environments, flagged: flags, observations} of plugins) {
     const hasAdvisories = Boolean(pluginSecurity(plugin)?.advisories.length);
@@ -725,12 +738,12 @@ function row(w) {
       else if (advisory.fixed_version) warning.append(el("span", "plugin-warning-scope", `Advisory fix boundary: ${advisory.fixed_version}`));
     }
     for (const {plugin: observed, label} of observations) warning.append(el("span", "plugin-warning-scope", `${label}: ${activationLabel(observed)} · ${updateLabel(observed)}`));
-    b.append(warning);
+    summary.append(warning);
   }
   const liveFlagged = new Set((websitePlugins(w)?.environments || []).filter(env => env.is_live)
     .flatMap(env => (env.plugins || []).filter(p => p.is_version_vulnerable === true).map(p => p.slug))).size;
   if (flagged.length && Number(f.plugins_vulnerable) > liveFlagged)
-    b.append(el("span", "alert warning", "Additional plugins or themes flagged; details unavailable"));
+    summary.append(el("span", "alert warning", "Additional plugins or themes flagged; details unavailable"));
   for (const a of (w.alerts || []).filter(a => !flagged.length || !genericPluginAlert(a)).slice(0, 2))
     b.append(el("span", `alert ${a.severity}`, a.text));
   b.addEventListener("click", () => pick(ui.picked === w.id ? null : w.id));
@@ -752,7 +765,7 @@ function row(w) {
     return url.href;
   }, w.name));
   li.append(actions);
-  if (open) li.append(renderDetails(w));
+  if (open) li.append(renderDetails(w, pluginSummary));
   return li;
 }
 
@@ -763,7 +776,7 @@ function renderGroups(anchor = null) {
   if (wrap.style && wrap.getBoundingClientRect) wrap.style.minHeight = `${wrap.getBoundingClientRect().height}px`;
   const previous = new Map([...wrap.children].map(card => [card.dataset.websiteId, card]));
   const cards = members.map(w => {
-    const next = row(w);
+    const next = row(w, members.length === 1);
     const card = previous.get(w.id);
     if (!card) return next;
     // Preserve the focused disclosure and its scroll anchor across expansion and polling.
