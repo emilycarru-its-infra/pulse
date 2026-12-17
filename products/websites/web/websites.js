@@ -6,8 +6,8 @@ const WORD = {
   down: "Error",
   unknown: "Not reporting",
 };
-const CHECK_WORD = { ok: "OK", warn: "Warning", down: "Error" };
-const CHECK_TAG = { ok: "up", warn: "degraded", down: "down" };
+const CHECK_WORD = { ok: "OK", warn: "Warning", down: "Error", restricted: "Access restricted" };
+const CHECK_TAG = { ok: "up", warn: "degraded", down: "down", restricted: "restricted" };
 const FACTS = [
   ["host", "Hosted on"],
   ["account", "Account"],
@@ -603,7 +603,7 @@ function renderDetails(w, pluginSummary) {
         el(
           "span",
           null,
-          `${c.source} · ${CHECK_WORD[c.state]}${c.reason === "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${c.source === "Kinsta" ? "feed published " : ""}${ago(c.at)}` : ""}`,
+          `${c.source} · ${CHECK_WORD[c.state]}${c.reason === "restricted" && c.state !== "restricted" ? " · Access restricted" : c.reason === "rate-limited" ? " · Rate limited" : ""}${c.at ? ` · ${c.source === "Kinsta" ? "feed published " : ""}${ago(c.at)}` : ""}`,
         ),
       );
       ul.append(li);
