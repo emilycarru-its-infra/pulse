@@ -78,6 +78,20 @@ def test_a_moved_column_is_found_and_a_missing_one_is_an_error():
         services(book([["Area", "Service"], ["a", "b"]]), CONFIG)
 
 
+def test_upcoming_statuses_show_once_one_is_filled_in():
+    config = {**CONFIG, "columns": {**CONFIG["columns"], "upcoming": "Upcoming"}}
+    head = ["Area", "Service", "Status", "Upcoming"]
+    mail, wiki = services(book([head, ["Talk", "Mail", "Operational", "offline"], ["Talk", "Wiki", "Operational", ""]]),
+                          config)[0]["services"]
+    assert mail["status"]["level"] == "ok" and mail["upcoming"] == {"label": "Offline", "level": "bad"}
+    assert wiki["upcoming"] == {"label": "To be confirmed", "level": "idle"}
+    # Nothing to show: an empty column, no such column, or only a service the page leaves out.
+    for rest in (["Talk", "Mail", "Operational", ""], ["Talk", "Mail", "Operational", "TBD"]):
+        table = [head, rest, ["Talk", "Back office", "Operational", "Offline"]]
+        assert "upcoming" not in services(book(table), config)[0]["services"][0]
+    assert "upcoming" not in json.dumps(services(SHEET, config))
+
+
 def test_the_banner_is_the_second_row_of_its_sheet():
     config = {**CONFIG, "banner": "Notes"}
     assert banner(book([["Shown on the page"], ["Closed for the break"]], "Notes"), config) == "Closed for the break"

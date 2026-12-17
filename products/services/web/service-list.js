@@ -12,7 +12,7 @@ window.Pulse = window.Pulse || {};
 Pulse.serviceList = function ({ root, read, signIn, keep }) {
   const RANK = { ok: 0, idle: 1, paused: 2, warn: 3, bad: 4 };
   const $ = (id) => root.getElementById(id);
-  let data = null, signature = "", chosen = "";
+  let data = null, signature = "", chosen = "", view = "status";
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -25,12 +25,14 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
   const plain = (text) => text.toLowerCase().replace(/[-.'’]/g, "");
   const level = (l) => (l in RANK ? l : "idle");
   const all = () => data.groups.flatMap((g) => g.services);
+  // The status in view: the current one, or the one the service will have.
+  const statusOf = (service) => service[view];
   const when = (iso) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
   // The labels in use, worst first, each with its level and how many services have it.
   function counts(services) {
     const found = new Map();
-    for (const { status } of services) {
+    for (const status of services.map(statusOf)) {
       const entry = found.get(status.label) ?? { label: status.label, level: level(status.level), n: 0 };
       entry.n += 1;
       found.set(status.label, entry);
@@ -39,10 +41,17 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
   }
 
   function headline(list, total) {
-    if (list.every((c) => c.level === "ok")) return ["ok", "All services operational"];
+    if (list.every((c) => c.level === "ok")) {
+      return ["ok", view === "upcoming" ? "No services will be affected" : "All services operational"];
+    }
     if (list.every((c) => c.level === "idle")) return ["idle", "No statuses posted yet"];
     const sum = (entries) => entries.reduce((n, c) => n + c.n, 0);
     const affected = list.filter((c) => c.level !== "ok" && c.level !== "idle");
+    if (view === "upcoming") {
+      const open = sum(list.filter((c) => c.level === "idle"));
+      if (!affected.length) return ["idle", `${open} of ${total} services to be confirmed`];
+      return [affected[0].level, `${sum(affected)} of ${total} services will be affected${open ? `, ${open} to be confirmed` : ""}`];
+    }
     if (affected.length) return [affected[0].level, `${sum(affected)} of ${total} services affected`];
     return ["idle", `${sum(list.filter((c) => c.level === "idle"))} of ${total} services have no known status`];
   }
@@ -64,6 +73,12 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
 
   function render() {
     const services = all();
+    const planned = services.some((s) => s.upcoming);
+    if (!planned) view = "status";
+    $("view").hidden = !planned;
+    for (const b of $("view").children) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+    $("preview").hidden = !planned;
+    $("preview").textContent = view === "upcoming" ? "Back to current" : "See preview";
     const list = counts(services);
     const [state, title] = headline(list, services.length);
     $("overall").className = `overall card ${state}`;
@@ -90,9 +105,9 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
       const ul = el("ul");
       for (const s of g.services) {
         const li = el("li", "service");
-        li.dataset.text = plain([g.name, s.name, s.about, s.status.label].join(" "));
-        li.dataset.status = s.status.label;
-        li.append(el("span", "name", s.name), el("span", `chip ${level(s.status.level)}`, s.status.label));
+        li.dataset.text = plain([g.name, s.name, s.about, statusOf(s).label].join(" "));
+        li.dataset.status = statusOf(s).label;
+        li.append(el("span", "name", s.name), el("span", `chip ${level(statusOf(s).level)}`, statusOf(s).label));
         if (s.about) li.append(el("span", "about fine", s.about));
         ul.append(li);
       }
@@ -103,7 +118,7 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
     }));
 
     $("banner").hidden = !data.banner;
-    $("banner").textContent = data.banner || "";
+    if ($("banner-text").textContent !== (data.banner || "")) $("banner-text").textContent = data.banner || "";
 
     const meanings = (data.statuses || []).filter((s) => s.about);
     $("meanings").hidden = !meanings.length;
@@ -159,6 +174,14 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
     }
   }
 
+  function look(next) {
+    if (view === next) return;
+    view = next;
+    render();
+  }
+
+  for (const b of $("view").children) b.addEventListener("click", () => look(b.dataset.view));
+  $("preview").addEventListener("click", () => look(view === "upcoming" ? "status" : "upcoming"));
   $("search").addEventListener("input", filter);
   Pulse.masonry($("areas"));
   return load;
