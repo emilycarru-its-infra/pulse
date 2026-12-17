@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 pytest.importorskip("azure.functions")
 from services.source import Source  # noqa: E402
-from services.workbook import banner, services  # noqa: E402
+from services.workbook import banners, services  # noqa: E402
 
 M = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -28,6 +28,8 @@ HEADER = ["Area", "Service", "Systems", "Owner", "Status"]
 def book(table, sheet="A"):
     strings, body = [], ""
     for r, row in enumerate(table, 1):
+        if row is None:
+            continue
         body += f'<row r="{r}">'
         for c, value in enumerate(row):
             if value:
@@ -94,11 +96,17 @@ def test_upcoming_statuses_show_once_one_is_filled_in():
     assert "upcoming" not in json.dumps(services(SHEET, config))
 
 
-def test_the_banner_is_the_second_row_of_its_sheet():
+def test_banners_use_independent_fixed_cells():
     config = {**CONFIG, "banner": "Notes"}
-    assert banner(book([["Shown on the page"], ["Closed for the break"]], "Notes"), config) == "Closed for the break"
-    assert banner(book([["Shown on the page"]], "Notes"), config) == ""
-    assert banner(SHEET, config) == "" and banner(SHEET, CONFIG) == ""
+    table = [["Notice"], ["Closed for the break"], ["Scope"], ["Digital services only"]]
+    assert banners(book(table, "Notes"), config) == {
+        "banner": "Closed for the break", "scopeNote": "Digital services only"
+    }
+    assert banners(book(table[:2], "Notes"), config) == {"banner": "Closed for the break"}
+    table[1] = None
+    assert banners(book(table, "Notes"), config) == {"scopeNote": "Digital services only"}
+    assert banners(book([["Notice"]], "Notes"), config) == {}
+    assert banners(SHEET, config) == {} and banners(SHEET, CONFIG) == {}
 
 
 class Graph:

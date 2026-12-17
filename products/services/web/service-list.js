@@ -118,6 +118,8 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
       return card;
     }));
 
+    $("scope-note").hidden = !data.scopeNote;
+    if ($("scope-note").textContent !== (data.scopeNote || "")) $("scope-note").textContent = data.scopeNote || "";
     $("banner").hidden = !data.banner;
     if ($("banner-text").textContent !== (data.banner || "")) $("banner-text").textContent = data.banner || "";
 
@@ -135,7 +137,7 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
 
   function show(next) {
     data = next;
-    const now = JSON.stringify([next.groups, next.statuses, next.note, next.banner]);
+    const now = JSON.stringify([next.groups, next.statuses, next.note, next.banner, next.scopeNote]);
     if (now !== signature) { signature = now; render(); }
     $("updated").textContent = next.modified ? `Statuses last edited ${when(next.modified)}` : "";
   }

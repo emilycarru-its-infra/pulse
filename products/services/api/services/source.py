@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from .workbook import banner, services
+from .workbook import banners, services
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 
@@ -30,7 +30,7 @@ class Source:
         self.config, self.fetch, self.clock = config, fetch, clock
         self.lock = threading.Lock()
         self.token, self.token_until = None, 0.0
-        self.version, self.groups, self.banner = None, None, ""
+        self.version, self.groups, self.banners = None, None, {}
         self.modified, self.checked, self.tried = None, 0.0, 0.0
 
     def _token(self) -> str:
@@ -54,7 +54,7 @@ class Source:
         if self.groups is None or not version or version != self.version:
             # The download address carries its own short-lived permission and refuses a bearer token.
             data = self.fetch(urllib.request.Request(meta["@microsoft.graph.downloadUrl"]))
-            self.groups, self.banner = services(data, self.config), banner(data, self.config)
+            self.groups, self.banners = services(data, self.config), banners(data, self.config)
             self.version = version
         self.modified = meta.get("lastModifiedDateTime")
         self.checked = self.clock()
@@ -79,6 +79,6 @@ class Source:
                 "modified": self.modified,
                 "checked": datetime.fromtimestamp(self.checked, timezone.utc).isoformat(),
                 "stale": self.clock() - self.checked > self.config.get("staleSeconds", 600),
-                **({"banner": self.banner} if self.banner else {}),
+                **self.banners,
                 **({"note": self.config["note"]} if self.config.get("note") else {}),
             }

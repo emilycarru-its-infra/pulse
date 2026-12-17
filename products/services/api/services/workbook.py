@@ -32,8 +32,8 @@ def _text(node) -> str:
     return "".join(runs)
 
 
-def rows(data: bytes, sheet: str | None = None) -> list[dict[str, str]]:
-    """Each row of a sheet (the first one by default) as {column letters: text}."""
+def rows(data: bytes, sheet: str | None = None) -> dict[int, dict[str, str]]:
+    """Return the sheet's rows by Excel row number, with cells keyed by column."""
     with zipfile.ZipFile(io.BytesIO(data)) as book:
         names = book.namelist()
         shared = []
@@ -46,8 +46,8 @@ def rows(data: bytes, sheet: str | None = None) -> list[dict[str, str]]:
             raise ValueError("The workbook does not have the configured sheet")
         target = targets[found.get(f"{REL}id")]
         path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"xl/{target}")
-        out = []
-        for row in _part(book, path).iter(f"{MAIN}row"):
+        out = {}
+        for position, row in enumerate(_part(book, path).iter(f"{MAIN}row"), 1):
             cells = {}
             for cell in row.iter(f"{MAIN}c"):
                 kind, raw = cell.get("t"), cell.findtext(f"{MAIN}v")
@@ -62,7 +62,7 @@ def rows(data: bytes, sheet: str | None = None) -> list[dict[str, str]]:
                     value = raw
                 if clean(value):
                     cells[re.sub(r"\d", "", cell.get("r", ""))] = clean(value)
-            out.append(cells)
+            out[int(row.get("r", position))] = cells
         return out
 
 
@@ -79,7 +79,7 @@ def _match(text: str, statuses: list[dict]) -> dict:
 def services(data: bytes, config: dict) -> list[dict]:
     """The service areas in sheet order, each with its services. Only the configured columns
     leave this function: the workbook may hold others that are not for the page."""
-    table = rows(data, config.get("sheet"))
+    table = list(rows(data, config.get("sheet")).values())
     if not table:
         raise ValueError("The sheet is empty")
     header = {title.casefold(): letters for letters, title in table[0].items()}
@@ -118,12 +118,13 @@ def services(data: bytes, config: dict) -> list[dict]:
             for name, items in groups.items()]
 
 
-def banner(data: bytes, config: dict) -> str:
-    """Cell A2 of the configured banner sheet, or nothing when the sheet or its text is gone."""
+def banners(data: bytes, config: dict) -> dict[str, str]:
+    """Read the independently optional notices from cells A2 and A4."""
     if not config.get("banner"):
-        return ""
+        return {}
     try:
         table = rows(data, config["banner"])
     except ValueError:
-        return ""
-    return table[1].get("A", "")[:600] if len(table) > 1 else ""
+        return {}
+    notices = {"banner": table.get(2, {}).get("A"), "scopeNote": table.get(4, {}).get("A")}
+    return {key: value[:600] for key, value in notices.items() if value}
