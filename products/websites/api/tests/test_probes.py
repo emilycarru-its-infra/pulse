@@ -69,4 +69,5 @@ def test_restricted_probe_is_informational_only_with_fresh_independent_uptime():
         result = live.LiveSource(store)({"id": "main"}, {}, NOW)
         assert result["state"] == expected_state
         assert result["facts"]["http_status"] == status
-        assert result["checks"][0]["state"] == expected_check
+        assert result["checks"][0]["state"] == ("warn" if expected_check == "restricted" else expected_check)
+        assert result["checks"][0].get("informational", False) == (expected_check == "restricted")
