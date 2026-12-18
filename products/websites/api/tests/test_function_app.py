@@ -100,8 +100,25 @@ def test_ingest_rejects_a_wrong_contract(entra):
 
 
 def test_alerts_need_their_own_key(monkeypatch):
+    monkeypatch.delenv("PULSE_SITE24X7_NEXT_KEY", raising=False)
     monkeypatch.setenv("PULSE_SITE24X7_KEY", "s" * 32)
     body = {"STATUS": "DOWN", "MONITORURL": "https://www.example.edu/"}
     assert function_app.alerts_site24x7(post("/api/alerts/site24x7", body, {"X-Pulse-Key": "c" * 32})).status_code == 401
     ok = function_app.alerts_site24x7(post("/api/alerts/site24x7", body, {"X-Pulse-Key": "s" * 32}))
     assert ok.status_code == 202 and json.loads(ok.get_body())["matched"] is True
+
+    def send(key):
+        return function_app.alerts_site24x7(
+            post("/api/alerts/site24x7", body, {"X-Pulse-Key": key})
+        ).status_code
+
+    assert send("n" * 32) == 401
+    monkeypatch.setenv("PULSE_SITE24X7_NEXT_KEY", "n" * 32)
+    assert send("s" * 32) == 202
+    assert send("n" * 32) == 202
+    assert send("c" * 32) == 401
+
+    monkeypatch.setenv("PULSE_SITE24X7_KEY", "n" * 32)
+    monkeypatch.delenv("PULSE_SITE24X7_NEXT_KEY")
+    assert send("s" * 32) == 401
+    assert send("n" * 32) == 202
