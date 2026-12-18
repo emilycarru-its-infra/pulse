@@ -82,56 +82,53 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
     const dateTime = new Intl.DateTimeFormat(undefined, {
       month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "shortGeneric", timeZone,
     });
-    const sections = [];
-    for (const [active, title] of [[true, "Active incidents"], [false, "Scheduled maintenance"]]) {
-      const notices = outages.filter((outage) => outage.active === active);
-      if (!notices.length) continue;
-      const section = el("section", "outage-group");
-      section.append(el("h2", "kicker", title));
-      for (const outage of notices) {
-        const card = el("article", "outage-card card");
-        const head = el("div", "outage-head");
-        head.append(el("h3", null, outage.title),
-          el("span", active ? "chip warn" : "chip paused", active ? "Active" : "Scheduled"));
-        const start = new Date(outage.start);
-        const end = new Date(outage.end);
-        const sameDay = dayKey.format(start) === dayKey.format(end);
-        let dates;
-        if (outage.repeatDaily) {
-          dates = sameDay ? date.format(start) : date.formatRange(start, end);
-          if (!outage.startDateOnly || !outage.endDateOnly) {
-            const hours = outage.endDateOnly ? `from ${clock.format(start)}`
-              : `${wallClock.format(start)} – ${clock.format(end)}`;
-            dates += ` · Daily ${hours}`;
-          }
-        } else if (outage.startDateOnly && outage.endDateOnly) {
-          dates = date.formatRange(start, end);
-        } else if (sameDay && outage.endDateOnly) {
-          dates = dateTime.format(start);
-        } else if (!outage.startDateOnly && !outage.endDateOnly) {
-          dates = dateTime.formatRange(start, end);
-        } else {
-          dates = `${(outage.startDateOnly ? date : dateTime).format(start)} – ${(outage.endDateOnly ? date : dateTime).format(end)}`;
+    const grid = el("div", "outage-grid");
+    const ranked = (outage) => outage.resolved ? 2 : outage.active ? 0 : 1;
+    for (const outage of [...outages].sort((a, b) => ranked(a) - ranked(b))) {
+      const card = el("article", "outage-card card");
+      const head = el("div", "outage-head");
+      const [label, color] = outage.resolved ? ["Resolved", "ok"]
+        : outage.active ? ["Active", "warn"] : ["Scheduled", "paused"];
+      head.append(el("span", `chip ${color}`, label), el("h3", null, outage.title));
+      const start = new Date(outage.start);
+      const end = new Date(outage.end);
+      const sameDay = dayKey.format(start) === dayKey.format(end);
+      let dates;
+      if (outage.resolved) {
+        dates = `Restored ${(outage.endDateOnly ? date : dateTime).format(end)}`;
+      } else if (outage.repeatDaily) {
+        dates = sameDay ? date.format(start) : date.formatRange(start, end);
+        if (!outage.startDateOnly || !outage.endDateOnly) {
+          const hours = outage.endDateOnly ? `from ${clock.format(start)}`
+            : `${wallClock.format(start)} – ${clock.format(end)}`;
+          dates += ` · Daily ${hours}`;
         }
-        const meta = [dates, outage.affected && `Affects ${outage.affected}`].filter(Boolean);
-        card.append(head, el("p", "outage-meta", meta.join(" · ")));
-        if (outage.details || outage.link) {
-          const details = el("p", "outage-details", outage.details);
-          if (outage.link) {
-            const link = el("a", null, "More information");
-            link.href = outage.link;
-            link.setAttribute("aria-label", `More information about ${outage.title}`);
-            if (outage.details) details.append(" ");
-            details.append(link);
-          }
-          card.append(details);
-        }
-        section.append(card);
+      } else if (outage.startDateOnly && outage.endDateOnly) {
+        dates = date.formatRange(start, end);
+      } else if (sameDay && outage.endDateOnly) {
+        dates = dateTime.format(start);
+      } else if (!outage.startDateOnly && !outage.endDateOnly) {
+        dates = dateTime.formatRange(start, end);
+      } else {
+        dates = `${(outage.startDateOnly ? date : dateTime).format(start)} – ${(outage.endDateOnly ? date : dateTime).format(end)}`;
       }
-      sections.push(section);
+      const meta = [dates, outage.affected && `Affects ${outage.affected}`].filter(Boolean);
+      card.append(head, el("p", "outage-meta", meta.join(" · ")));
+      if (outage.details || outage.link) {
+        const details = el("p", "outage-details", outage.details);
+        if (outage.link) {
+          const link = el("a", null, "More information");
+          link.href = outage.link;
+          link.setAttribute("aria-label", `More information about ${outage.title}`);
+          if (outage.details) details.append(" ");
+          details.append(link);
+        }
+        card.append(details);
+      }
+      grid.append(card);
     }
-    root.replaceChildren(...sections);
-    root.hidden = !sections.length;
+    root.replaceChildren(el("h2", "kicker", "Incidents and maintenance"), grid);
+    root.hidden = !outages.length;
   }
 
   function render() {

@@ -125,9 +125,9 @@ def test_outages_change_from_scheduled_to_active_and_expire():
     ]
     notices = read_outages(book(table, "Outages"), "Outages", zone)
     assert len(notices) == 2
-    timed = next(notice for _, _, notice in notices if notice["title"] == "Network work")
+    timed = next(outage.notice for outage in notices if outage.notice["title"] == "Network work")
     assert timed["affected"] == "Wi-Fi" and timed["link"] == "https://example.org/notice"
-    date_only = next(notice for _, _, notice in notices if notice["title"] == "All-day work")
+    date_only = next(outage.notice for outage in notices if outage.notice["title"] == "All-day work")
     assert date_only["startDateOnly"] and date_only["endDateOnly"] and "link" not in date_only
     before = visible_outages(notices, datetime(2026, 12, 18, 17, 59, tzinfo=zone))
     running = visible_outages(notices, datetime(2026, 12, 18, 18, tzinfo=zone))
@@ -163,6 +163,21 @@ def test_daily_outage_uses_one_notice_with_separate_evening_windows(end):
 
     after = datetime(2026, 12, 22, tzinfo=zone) if len(end) == 10 else datetime.fromisoformat(end).replace(tzinfo=zone)
     assert visible_outages(notices, after) == []
+
+
+def test_resolved_outage_remains_visible_until_its_publication_date():
+    zone = ZoneInfo("America/Vancouver")
+    table = [
+        ["Title", "Start", "End", "Show resolved until"],
+        ["Completed work", "2026-12-18T12:30", "2026-12-18T13:26", "2026-12-18"],
+    ]
+    notices = read_outages(book(table, "Outages"), "Outages", zone)
+    active, = visible_outages(notices, datetime(2026, 12, 18, 13, tzinfo=zone))
+    assert active["active"] and "resolved" not in active
+    resolved, = visible_outages(notices, datetime(2026, 12, 18, 13, 26, tzinfo=zone))
+    assert resolved["resolved"] and not resolved["active"]
+    assert resolved["end"] == "2026-12-18T13:26:00-07:00"
+    assert visible_outages(notices, datetime(2026, 12, 19, tzinfo=zone)) == []
 
 
 class Graph:

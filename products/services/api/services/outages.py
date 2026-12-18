@@ -1,10 +1,19 @@
 """Parse and classify the manually maintained service outage schedule."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .workbook import rows
+
+
+@dataclass(frozen=True)
+class Outage:
+    start: datetime
+    cutoff: datetime
+    notice: dict
+    resolved_until: datetime | None
 
 
 def _date(value: str, zone: ZoneInfo) -> tuple[datetime, bool]:
@@ -19,7 +28,7 @@ def _date(value: str, zone: ZoneInfo) -> tuple[datetime, bool]:
     return date.replace(tzinfo=zone) if date.tzinfo is None else date, date_only
 
 
-def read_outages(data: bytes, sheet: str, zone: ZoneInfo) -> list[tuple[datetime, datetime, dict]]:
+def read_outages(data: bytes, sheet: str, zone: ZoneInfo) -> list[Outage]:
     try:
         table = list(rows(data, sheet).values())
     except ValueError:
@@ -66,15 +75,26 @@ def read_outages(data: bytes, sheet: str, zone: ZoneInfo) -> list[tuple[datetime
                     notice["link"] = link
             except ValueError:
                 pass
-        notices.append((start, cutoff, notice))
-    return sorted(notices, key=lambda entry: entry[0].astimezone(timezone.utc))
+        resolved_until = None
+        show_until = row.get(columns.get("show resolved until", ""), "")
+        if show_until:
+            try:
+                until, date_only = _date(show_until, zone)
+                resolved_until = (until + timedelta(days=1) if date_only else until).astimezone(timezone.utc)
+            except (ValueError, OverflowError):
+                pass
+        notices.append(Outage(start, cutoff, notice, resolved_until))
+    return sorted(notices, key=lambda outage: outage.start.astimezone(timezone.utc))
 
 
-def visible_outages(notices: list[tuple[datetime, datetime, dict]], now: datetime) -> list[dict]:
+def visible_outages(notices: list[Outage], now: datetime) -> list[dict]:
     now = now.astimezone(timezone.utc)
     visible = []
-    for start, cutoff, notice in notices:
+    for outage in notices:
+        start, cutoff, notice = outage.start, outage.cutoff, outage.notice
         if now >= cutoff:
+            if outage.resolved_until and now < outage.resolved_until:
+                visible.append(dict(notice, active=False, resolved=True))
             continue
         active = start.astimezone(timezone.utc) <= now
         if active and notice.get("repeatDaily"):
