@@ -74,28 +74,57 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
   function renderOutages(outages, timeZone) {
     const root = $("outages");
     const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone });
-    const time = new Intl.DateTimeFormat(undefined, {
-      month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone,
+    const dayKey = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "numeric", day: "numeric", timeZone });
+    const clock = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric", minute: "2-digit", timeZoneName: "shortGeneric", timeZone,
+    });
+    const wallClock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone });
+    const dateTime = new Intl.DateTimeFormat(undefined, {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "shortGeneric", timeZone,
     });
     const sections = [];
-    for (const [active, title] of [[true, "Active outages"], [false, "Scheduled maintenance"]]) {
+    for (const [active, title] of [[true, "Active incidents"], [false, "Scheduled maintenance"]]) {
       const notices = outages.filter((outage) => outage.active === active);
       if (!notices.length) continue;
-      const section = el("section", active ? "outage-group active" : "outage-group");
+      const section = el("section", "outage-group");
       section.append(el("h2", "kicker", title));
       for (const outage of notices) {
         const card = el("article", "outage-card card");
-        const start = (outage.startDateOnly ? date : time).format(new Date(outage.start));
-        const end = (outage.endDateOnly ? date : time).format(new Date(outage.end));
-        const dates = start === end ? start : `${start} – ${end}`;
-        card.append(el("h3", null, outage.title), el("p", "outage-meta", dates));
-        if (outage.affected) card.append(el("p", "outage-meta", `Affects ${outage.affected}`));
-        if (outage.details) card.append(el("p", null, outage.details));
-        if (outage.link) {
-          const link = el("a", null, "More information");
-          link.href = outage.link;
-          link.setAttribute("aria-label", `More information about ${outage.title}`);
-          card.append(link);
+        const head = el("div", "outage-head");
+        head.append(el("h3", null, outage.title),
+          el("span", active ? "chip warn" : "chip paused", active ? "Active" : "Scheduled"));
+        const start = new Date(outage.start);
+        const end = new Date(outage.end);
+        const sameDay = dayKey.format(start) === dayKey.format(end);
+        let dates;
+        if (outage.repeatDaily) {
+          dates = sameDay ? date.format(start) : date.formatRange(start, end);
+          if (!outage.startDateOnly || !outage.endDateOnly) {
+            const hours = outage.endDateOnly ? `from ${clock.format(start)}`
+              : `${wallClock.format(start)} – ${clock.format(end)}`;
+            dates += ` · Daily ${hours}`;
+          }
+        } else if (outage.startDateOnly && outage.endDateOnly) {
+          dates = date.formatRange(start, end);
+        } else if (sameDay && outage.endDateOnly) {
+          dates = dateTime.format(start);
+        } else if (!outage.startDateOnly && !outage.endDateOnly) {
+          dates = dateTime.formatRange(start, end);
+        } else {
+          dates = `${(outage.startDateOnly ? date : dateTime).format(start)} – ${(outage.endDateOnly ? date : dateTime).format(end)}`;
+        }
+        const meta = [dates, outage.affected && `Affects ${outage.affected}`].filter(Boolean);
+        card.append(head, el("p", "outage-meta", meta.join(" · ")));
+        if (outage.details || outage.link) {
+          const details = el("p", "outage-details", outage.details);
+          if (outage.link) {
+            const link = el("a", null, "More information");
+            link.href = outage.link;
+            link.setAttribute("aria-label", `More information about ${outage.title}`);
+            if (outage.details) details.append(" ");
+            details.append(link);
+          }
+          card.append(details);
         }
         section.append(card);
       }

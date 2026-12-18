@@ -146,6 +146,25 @@ def test_date_only_outage_end_includes_the_entire_last_day():
     assert visible_outages(notices, datetime(2026, 12, 21, tzinfo=zone)) == []
 
 
+@pytest.mark.parametrize("end", ["2026-12-21", "2026-12-21T22:00"])
+def test_daily_outage_uses_one_notice_with_separate_evening_windows(end):
+    zone = ZoneInfo("America/Vancouver")
+    table = [
+        ["Title", "Start", "End", "Repeat daily"],
+        ["Network work", "2026-12-18T18:00", end, "Yes"],
+    ]
+    notices = read_outages(book(table, "Outages"), "Outages", zone)
+    for day, hour, active in [
+        (17, 20, False), (18, 17, False), (18, 18, True), (19, 0, False),
+        (19, 18, True), (19, 22, len(end) == 10), (21, 17, False), (21, 18, True),
+    ]:
+        notice, = visible_outages(notices, datetime(2026, 12, day, hour, tzinfo=zone))
+        assert notice["repeatDaily"] and notice["active"] is active
+
+    after = datetime(2026, 12, 22, tzinfo=zone) if len(end) == 10 else datetime.fromisoformat(end).replace(tzinfo=zone)
+    assert visible_outages(notices, after) == []
+
+
 class Graph:
     def __init__(self):
         self.calls, self.tag, self.down = [], "1", False

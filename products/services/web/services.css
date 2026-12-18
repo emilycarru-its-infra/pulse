@@ -31,17 +31,17 @@ main.doc.product-page { padding-bottom: 32px; }
 
 .outage-sections {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 12px; margin: 0 0 14px;
+  gap: 16px; margin: 0 0 14px;
 }
 .outage-group { display: grid; align-content: start; gap: 8px; min-width: 0; }
-.outage-card {
-  display: grid; gap: 6px; padding: 12px 16px; overflow-wrap: anywhere;
-  border-inline-start: 4px solid var(--paused); font-size: 14px; line-height: 1.45;
-}
-.outage-group.active .outage-card { border-inline-start-color: var(--warn); }
-.outage-card h3 { font-size: 17px; }
+.outage-group .kicker { margin-bottom: 0; }
+.outage-card { display: grid; gap: 6px; padding: 12px 16px; overflow-wrap: anywhere; line-height: 1.4; }
+.outage-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.outage-head h3 { font-size: 16px; }
+.outage-head .chip { flex-shrink: 0; }
 .outage-meta { color: var(--text-secondary); font-size: 13px; }
-.outage-card a { justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
+.outage-details { border-top: 1px solid var(--hair); margin-top: 4px; padding-top: 8px; font-size: 13px; }
+.outage-details a { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
 .chip.paused { color: var(--paused); }
 /* A status in the site's own words can be long. */
