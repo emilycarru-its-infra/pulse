@@ -18,6 +18,34 @@ for the people who use it.
   <a href="core/README.md">Build with Pulse</a>
 </p>
 
+## The product family
+
+| Experience | What it answers | What's here today |
+|---|---|---|
+| [Hub](hub/README.md) | What's working? What's changing? | Product summaries, incidents, maintenance and service history |
+| [ComputersPulse](products/computers/README.md) | Where is a computer free? | Live presence API, Mac and Windows agents, floorplans and list view |
+| [SoftwarePulse](products/software/README.md) | Where can I use this application? | Curated software grid, location collections, shareable app links and installation snapshots |
+| [PrintersPulse](products/printers/README.md) | Where can I print? | Interface and sample data; collector integration remains |
+| [ServersPulse](products/servers/README.md) | Which services need attention? | Interface and sample health source; collector integration remains |
+| [WebsitesPulse](products/websites/README.md) | Which websites need attention? | Health push and uptime-alert API, sample source and page |
+| [Services](products/services/README.md) | Which services are available? | Service areas and statuses read from a site-maintained workbook |
+
+## Connected by design
+
+Pulse builds on the systems you already maintain:
+
+- **Inventory → places.** Providers build the computer catalog from your inventory, so
+  device identity and recorded location have an authoritative source.
+- **Managed software → discovery.** Deployment manifests curate the software collection;
+  installation evidence connects applications to locations.
+- **Presence → availability.** Computer agents report state. Installation reports have
+  their own freshness window; an available computer does not imply an available licence.
+- **Products → one overview.** A shared summary contract gives the hub a consistent view
+  across focused products.
+
+Your deployment controls refresh schedules, source integrations and audience assignments.
+A physical move appears when inventory is updated and the catalog is rebuilt.
+
 The **Pulse hub** brings product summaries, active incidents, scheduled maintenance and
 service history into one overview. See what is working, what needs attention and what is
 changing before opening a product for the details.
@@ -59,34 +87,6 @@ plugin with a known vulnerability or a missed backup.
 
 Health arrives as an hourly push from the site's data platform and as alerts from an uptime
 service's webhook; the website list comes from the site's inventory.
-
-## The product family
-
-| Experience | What it answers | What's here today |
-|---|---|---|
-| [Hub](hub/README.md) | What's working? What's changing? | Product summaries, incidents, maintenance and service history |
-| [ComputersPulse](products/computers/README.md) | Where is a computer free? | Live presence API, Mac and Windows agents, floorplans and list view |
-| [SoftwarePulse](products/software/README.md) | Where can I use this application? | Curated software grid, location collections, shareable app links and installation snapshots |
-| [PrintersPulse](products/printers/README.md) | Where can I print? | Interface and sample data; collector integration remains |
-| [ServersPulse](products/servers/README.md) | Which services need attention? | Interface and sample health source; collector integration remains |
-| [WebsitesPulse](products/websites/README.md) | Which websites need attention? | Health push and uptime-alert API, sample source and page |
-| [Services](products/services/README.md) | Which services are available? | Service areas and statuses read from a site-maintained workbook |
-
-## Connected by design
-
-Pulse builds on the systems you already maintain:
-
-- **Inventory → places.** Providers build the computer catalog from your inventory, so
-  device identity and recorded location have an authoritative source.
-- **Managed software → discovery.** Deployment manifests curate the software collection;
-  installation evidence connects applications to locations.
-- **Presence → availability.** Computer agents report state. Installation reports have
-  their own freshness window; an available computer does not imply an available licence.
-- **Products → one overview.** A shared summary contract gives the hub a consistent view
-  across focused products.
-
-Your deployment controls refresh schedules, source integrations and audience assignments.
-A physical move appears when inventory is updated and the catalog is rebuilt.
 
 ## Make it yours
 
