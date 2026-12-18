@@ -30,6 +30,11 @@ SharePoint, so whoever can edit the workbook can update the page.
 - `banner`: the name of the sheet holding the optional scope note in A4 and notice banner in A2.
   The scope note appears above the notice. An empty cell hides its own message. A theme can set
   the notice colour with `--banner`.
+- `outages`: optional `sheet` and IANA `timeZone` (defaults to UTC). Add one row per notice
+  under `Title`, `Start` and `End`. `Affected services`, `Details` and `More info link` are optional.
+  Use Excel dates and add times for partial-day windows. A date-only end includes that whole day.
+  Future rows appear under Scheduled maintenance, in-progress rows under Active outages,
+  and ended rows disappear. Remove a row to withdraw it immediately on the next workbook refresh.
 - `cacheSeconds` (10, how often the workbook is checked for an edit; the page asks as often) and `staleSeconds` (600).
 
 A blank status shows as "Not set" and one the site has not configured shows in its own words,

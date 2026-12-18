@@ -11,7 +11,9 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
+from .outages import read_outages, visible_outages
 from .workbook import banners, services
 
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -31,6 +33,10 @@ class Source:
         self.lock = threading.Lock()
         self.token, self.token_until = None, 0.0
         self.version, self.groups, self.banners = None, None, {}
+        self.outages = []
+        outage_config = config.get("outages", {})
+        self.outage_sheet = outage_config.get("sheet")
+        self.outage_zone = ZoneInfo(outage_config.get("timeZone", "UTC"))
         self.modified, self.checked, self.tried = None, 0.0, 0.0
 
     def _token(self) -> str:
@@ -54,7 +60,10 @@ class Source:
         if self.groups is None or not version or version != self.version:
             # The download address carries its own short-lived permission and refuses a bearer token.
             data = self.fetch(urllib.request.Request(meta["@microsoft.graph.downloadUrl"]))
-            self.groups, self.banners = services(data, self.config), banners(data, self.config)
+            groups = services(data, self.config)
+            notes = banners(data, self.config)
+            outages = read_outages(data, self.outage_sheet, self.outage_zone) if self.outage_sheet else []
+            self.groups, self.banners, self.outages = groups, notes, outages
             self.version = version
         self.modified = meta.get("lastModifiedDateTime")
         self.checked = self.clock()
@@ -80,5 +89,7 @@ class Source:
                 "checked": datetime.fromtimestamp(self.checked, timezone.utc).isoformat(),
                 "stale": self.clock() - self.checked > self.config.get("staleSeconds", 600),
                 **self.banners,
+                **({"outages": visible_outages(self.outages, datetime.fromtimestamp(self.clock(), timezone.utc)),
+                    "outageTimeZone": self.outage_zone.key} if self.outage_sheet else {}),
                 **({"note": self.config["note"]} if self.config.get("note") else {}),
             }

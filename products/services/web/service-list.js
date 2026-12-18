@@ -12,7 +12,7 @@ window.Pulse = window.Pulse || {};
 Pulse.serviceList = function ({ root, read, signIn, keep }) {
   const RANK = { ok: 0, idle: 1, paused: 2, warn: 3, bad: 4 };
   const $ = (id) => root.getElementById(id);
-  let data = null, signature = "", chosen = "", view = "status";
+  let data = null, signature = "", outageSignature = "", chosen = "", view = "status";
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -69,6 +69,40 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
     }
     $("none").hidden = shown > 0;
     for (const b of $("filters").children) b.setAttribute("aria-pressed", String(b.dataset.status === chosen));
+  }
+
+  function renderOutages(outages, timeZone) {
+    const root = $("outages");
+    const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone });
+    const time = new Intl.DateTimeFormat(undefined, {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone,
+    });
+    const sections = [];
+    for (const [active, title] of [[true, "Active outages"], [false, "Scheduled maintenance"]]) {
+      const notices = outages.filter((outage) => outage.active === active);
+      if (!notices.length) continue;
+      const section = el("section", active ? "outage-group active" : "outage-group");
+      section.append(el("h2", "kicker", title));
+      for (const outage of notices) {
+        const card = el("article", "outage-card card");
+        const start = (outage.startDateOnly ? date : time).format(new Date(outage.start));
+        const end = (outage.endDateOnly ? date : time).format(new Date(outage.end));
+        const dates = start === end ? start : `${start} – ${end}`;
+        card.append(el("h3", null, outage.title), el("p", "outage-meta", dates));
+        if (outage.affected) card.append(el("p", "outage-meta", `Affects ${outage.affected}`));
+        if (outage.details) card.append(el("p", null, outage.details));
+        if (outage.link) {
+          const link = el("a", null, "More information");
+          link.href = outage.link;
+          link.setAttribute("aria-label", `More information about ${outage.title}`);
+          card.append(link);
+        }
+        section.append(card);
+      }
+      sections.push(section);
+    }
+    root.replaceChildren(...sections);
+    root.hidden = !sections.length;
   }
 
   function render() {
@@ -139,6 +173,11 @@ Pulse.serviceList = function ({ root, read, signIn, keep }) {
     data = next;
     const now = JSON.stringify([next.groups, next.statuses, next.note, next.banner, next.scopeNote]);
     if (now !== signature) { signature = now; render(); }
+    const outages = JSON.stringify([next.outages, next.outageTimeZone]);
+    if (outages !== outageSignature) {
+      outageSignature = outages;
+      renderOutages(next.outages || [], next.outageTimeZone);
+    }
     $("updated").textContent = next.modified ? `Statuses last edited ${when(next.modified)}` : "";
   }
 
