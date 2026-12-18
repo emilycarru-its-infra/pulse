@@ -29,14 +29,15 @@ main.doc.product-page { padding-bottom: 32px; }
 }
 .banner button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
-.outage-sections {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 16px; margin: 0 0 14px;
+.outage-sections { margin-bottom: 14px; }
+.outage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(248px, calc((100% - 36px) / 4))), 1fr));
+  align-items: start;
+  gap: 12px;
 }
-.outage-group { display: grid; align-content: start; gap: 8px; min-width: 0; }
-.outage-group .kicker { margin-bottom: 0; }
-.outage-card { display: grid; gap: 6px; padding: 12px 16px; overflow-wrap: anywhere; line-height: 1.4; }
-.outage-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.outage-card { display: grid; gap: 6px; min-width: 0; padding: 12px 16px; overflow-wrap: anywhere; line-height: 1.4; }
+.outage-head { display: flex; align-items: center; gap: 8px; }
 .outage-head h3 { font-size: 16px; }
 .outage-head .chip { flex-shrink: 0; }
 .outage-meta { color: var(--text-secondary); font-size: 13px; }
