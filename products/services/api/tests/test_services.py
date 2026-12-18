@@ -2,12 +2,15 @@ import io
 import json
 import sys
 import zipfile
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 pytest.importorskip("azure.functions")
+from services.outages import read_outages, visible_outages  # noqa: E402
 from services.source import Source  # noqa: E402
 from services.workbook import banners, services  # noqa: E402
 
@@ -107,6 +110,40 @@ def test_banners_use_independent_fixed_cells():
     assert banners(book(table, "Notes"), config) == {"scopeNote": "Digital services only"}
     assert banners(book([["Notice"]], "Notes"), config) == {}
     assert banners(SHEET, config) == {} and banners(SHEET, CONFIG) == {}
+
+
+def test_outages_change_from_scheduled_to_active_and_expire():
+    zone = ZoneInfo("America/Vancouver")
+    table = [
+        ["Title", "Start", "End", "Affected services", "Details", "More info link"],
+        ["Network work", "2026-12-18T18:00", "2026-12-18T20:00", "Wi-Fi", "Brief interruptions",
+         "https://example.org/notice"],
+        ["All-day work", "46375", "46375", "", "", "javascript:alert(1)"],
+        ["Incomplete", "", "2026-12-20"],
+        ["Backwards", "2026-12-21", "2026-12-20"],
+        ["No dates", "", ""],
+    ]
+    notices = read_outages(book(table, "Outages"), "Outages", zone)
+    assert len(notices) == 2
+    timed = next(notice for _, _, notice in notices if notice["title"] == "Network work")
+    assert timed["affected"] == "Wi-Fi" and timed["link"] == "https://example.org/notice"
+    date_only = next(notice for _, _, notice in notices if notice["title"] == "All-day work")
+    assert date_only["startDateOnly"] and date_only["endDateOnly"] and "link" not in date_only
+    before = visible_outages(notices, datetime(2026, 12, 18, 17, 59, tzinfo=zone))
+    running = visible_outages(notices, datetime(2026, 12, 18, 18, tzinfo=zone))
+    after = visible_outages(notices, datetime(2026, 12, 18, 20, tzinfo=zone))
+    assert next(row for row in before if row["title"] == "Network work")["active"] is False
+    assert next(row for row in running if row["title"] == "Network work")["active"] is True
+    assert all(row["title"] != "Network work" for row in after)
+    assert read_outages(SHEET, "Outages", zone) == []
+
+
+def test_date_only_outage_end_includes_the_entire_last_day():
+    zone = ZoneInfo("America/Vancouver")
+    table = [["Title", "Start", "End"], ["Weekend work", "2026-12-18", "2026-12-20"]]
+    notices = read_outages(book(table, "Outages"), "Outages", zone)
+    assert visible_outages(notices, datetime(2026, 12, 20, 23, 59, tzinfo=zone))[0]["active"]
+    assert visible_outages(notices, datetime(2026, 12, 21, tzinfo=zone)) == []
 
 
 class Graph:
