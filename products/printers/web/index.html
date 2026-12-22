@@ -11,7 +11,13 @@
 <body class="app">
   <main class="doc wide">
     <p class="mock" role="note" id="mock" hidden><b>Mockup</b><span>Sample states, supply levels and queue counts. This preview does not report live printer health.</span></p>
-    <section class="alerts" id="alerts" aria-label="Printer alerts" aria-live="polite" hidden><h2 id="alerts-title"></h2><ul id="alerts-open"></ul><p class="alerts-recent" id="alerts-recent" hidden></p></section>
+    <details class="alerts" id="alerts" hidden>
+      <summary><span id="alerts-title" aria-live="polite"></span></summary>
+      <div class="alerts-body" role="region" aria-label="Printer alert details" tabindex="0">
+        <ul id="alerts-open"></ul>
+        <p class="alerts-recent" id="alerts-recent" hidden></p>
+      </div>
+    </details>
 
     <div class="map-toolbar">
       <div class="floors" role="tablist" aria-label="Floors" id="floors"></div>

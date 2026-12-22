@@ -309,8 +309,18 @@ body.app main.doc.wide > .mock { margin-bottom: 12px; }
 }
 
 /* Printer alerts */
-.alerts { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--surface-2); background: var(--surface-1); }
-.alerts h2 { margin: 0 0 6px; font-size: 1rem; }
+body.app main.doc.wide > .alerts { margin-bottom: 10px; }
+.alerts { flex: none; border-radius: 10px; border: 1px solid var(--hair); background: var(--surface-1); }
+.alerts summary { padding: 9px 14px; font-weight: 700; cursor: pointer; border-radius: 9px; }
+.alerts summary:hover { background: var(--surface-2); }
+.alerts-body {
+  max-height: min(16rem, 25vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--hair);
+}
 .alerts ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .alerts .alert { padding-left: 10px; border-left: 3px solid var(--warn); }
 .alerts .alert.offline, .alerts .alert.error { border-left-color: var(--bad); }

@@ -489,10 +489,12 @@ function renderAlerts(data) {
   const box = document.getElementById("alerts");
   const open = data?.open || [], recent = data?.recent || [];
   box.hidden = !data || (!open.length && !recent.length);
-  if (box.hidden) return;
-  document.getElementById("alerts-title").textContent = open.length
+  if (box.hidden) { box.open = false; return; }
+  const title = document.getElementById("alerts-title");
+  const summary = open.length
     ? `${open.length} printer${open.length === 1 ? "" : "s"} need${open.length === 1 ? "s" : ""} attention`
     : "No printer needs attention";
+  if (title.textContent !== summary) title.textContent = summary;
   const list = document.getElementById("alerts-open"); list.replaceChildren();
   for (const a of open) {
     const li = document.createElement("li"); li.className = `alert ${a.state}`;
