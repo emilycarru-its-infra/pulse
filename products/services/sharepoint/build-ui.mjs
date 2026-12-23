@@ -4,7 +4,7 @@
 //   node build-ui.mjs <settings.json> <tokens.css> [version]
 //
 // settings.json: { "resource": the API's application ID URI, "endpoint": its /api/embedded address,
-// "page": the full status page }. They are fixed in the package and are not web part properties, so
+// "page": the full status page, for signing in again }. They are fixed in the package and are not web part properties, so
 // an editor of a SharePoint page cannot have a person's token sent somewhere else. version, as
 // 1.2.3.4, is the package's.
 
@@ -42,7 +42,7 @@ const css = darken(strip([readFileSync(tokensFile, "utf8"), read("../../../core/
   + `\n${DARK} { color-scheme: dark; }\n.status { background: transparent; }\n`;
 
 const main = /<main class="doc">([\s\S]*?)<\/main>/.exec(read("../web/index.html"))[1];
-const markup = `<div class="status embedded"><div class="doc product-page">${main.replace('href="/"', `href="${settings.page}"`)}</div></div>`;
+const markup = `<div class="status embedded"><div class="doc product-page">${main}</div></div>`;
 const script = ["../../../core/web/masonry.js", "../../../core/web/service-areas.js", "../web/service-list.js"].map(read).join("\n");
 
 const mount = `

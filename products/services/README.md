@@ -6,7 +6,7 @@ SharePoint, so whoever can edit the workbook can update the page.
 
 - `web/`: the page. It needs `/core` and `/theme`, and reads `/hub/site.json` (`title`, and
   optional `hosts`, which sends a host name to another path, such as a draft).
-  Inside an iframe it leaves out the masthead and links to the full page.
+  Inside an iframe it leaves out the masthead.
 - `sharepoint/`: the same list as a SharePoint web part, drawn in the page with no iframe and no
   second sign-in. `node build-ui.mjs <settings.json> <tokens.css> <version>`, then `npm ci` and
   `npm run build` with Node 22, writes `sharepoint/solution/pulse-service-status.sppkg`.
