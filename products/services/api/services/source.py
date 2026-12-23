@@ -37,6 +37,8 @@ class Source:
         outage_config = config.get("outages", {})
         self.outage_sheet = outage_config.get("sheet")
         self.outage_zone = ZoneInfo(outage_config.get("timeZone", "UTC"))
+        until = config.get("upcomingUntil")
+        self.upcoming_until = datetime.fromisoformat(until).timestamp() if until else None
         self.modified, self.checked, self.tried = None, 0.0, 0.0
 
     def _token(self) -> str:
@@ -68,6 +70,13 @@ class Source:
         self.modified = meta.get("lastModifiedDateTime")
         self.checked = self.clock()
 
+    def _groups(self) -> list[dict]:
+        """The services, without their upcoming statuses once the planned time has come."""
+        if self.upcoming_until is None or self.clock() < self.upcoming_until:
+            return self.groups
+        return [{**group, "services": [{k: v for k, v in service.items() if k != "upcoming"}
+                                       for service in group["services"]]} for group in self.groups]
+
     def read(self) -> dict:
         with self.lock:
             if self.clock() - self.tried >= self.config.get("cacheSeconds", 10):
@@ -82,7 +91,7 @@ class Source:
                         raise
                     logging.exception("The workbook could not be read; serving the last good copy")
             return {
-                "groups": self.groups,
+                "groups": self._groups(),
                 "statuses": [{k: s[k] for k in ("label", "level", "about") if k in s}
                              for s in self.config["statuses"]],
                 "modified": self.modified,
