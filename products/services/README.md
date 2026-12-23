@@ -23,6 +23,9 @@ SharePoint, so whoever can edit the workbook can update the page.
   shutdown. Once one is filled in, the page gets a Current / Upcoming switch and the banner a link
   to the upcoming list, where a blank reads "To be confirmed". Clear the column to remove both.
   An optional `details` column explains the upcoming status in a few words.
+- `upcomingUntil`: optional ISO date and time with a UTC offset, such as `2030-01-01T00:00:00+00:00`.
+  From then on the page shows only the `status` column: the switch and the banner's link go, even
+  with the `upcoming` column still filled in. Move or remove it to announce the next change.
 - `statuses`: each with a `label`, a `level` (`ok`, `paused`, `warn` or `bad`), optional
   `aliases` and an optional `about`, which the page lists as its meaning.
 - `icons`: optional, a service area's name to one of the icon names in `core/web/service-areas.js`.

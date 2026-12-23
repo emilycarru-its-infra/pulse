@@ -219,6 +219,29 @@ def test_source_caches_rereads_on_change_and_keeps_the_last_good_copy(monkeypatc
     assert answer["stale"] is True and answer["groups"]
 
 
+def test_upcoming_statuses_retire_at_the_configured_time(monkeypatch):
+    monkeypatch.setenv("AZURE_CLIENT_ID", "id")
+    monkeypatch.setenv("AZURE_CLIENT_SECRET", "secret")
+    config = {**CONFIG, "columns": {**CONFIG["columns"], "upcoming": "Upcoming"},
+              "upcomingUntil": "2030-01-01T00:00:00-08:00"}
+    data = book([["Area", "Service", "Status", "Upcoming"], ["Talk", "Mail", "Operational", "Offline"]])
+
+    def fetch(request):
+        if "oauth2" in request.full_url:
+            return b'{"access_token": "x"}'
+        if "/items/" in request.full_url:
+            return b'{"cTag": "1", "@microsoft.graph.downloadUrl": "https://files.example/x"}'
+        return data
+
+    start = datetime.fromisoformat(config["upcomingUntil"]).timestamp()
+    now = [start - 1]
+    source = Source(config, fetch=fetch, clock=lambda: now[0])
+    assert source.read()["groups"][0]["services"][0]["upcoming"]["label"] == "Offline"
+    now[0] = start
+    assert source.read()["groups"][0]["services"] == [
+        {"name": "Mail", "status": {"label": "Fully operational", "level": "ok"}}]
+
+
 def test_source_with_nothing_to_show_fails(monkeypatch):
     monkeypatch.setenv("AZURE_CLIENT_ID", "c")
     monkeypatch.setenv("AZURE_CLIENT_SECRET", "s")
