@@ -66,6 +66,17 @@ def test_leaves_out_no_hostname_and_retired():
     assert got["LAB-MAC-04"].deployed is False
 
 
+def test_a_checked_out_device_is_deployed_whatever_its_status():
+    rows = [
+        row(1, status_stage="in_stock", checked_out=True),
+        row(2, status_stage="in_stock", checked_out=False),
+        row(3, status_stage="in_use", checked_out=False),
+        row(4, status_stage="retired", checked_out=True),
+    ]
+    got = {d.hostname: d.deployed for d in provider(rows).devices()}
+    assert got == {"LAB-MAC-01": True, "LAB-MAC-02": False, "LAB-MAC-03": True}
+
+
 def test_the_snipeit_field_options_are_accepted_and_ignored():
     p = provider([row(1)], hostname_field="Hostname", platform_field="Platform",
                  group_field="Fleet", catalog_field="Catalog", device_id_fields=["Entra ID"])
