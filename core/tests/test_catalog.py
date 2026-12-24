@@ -146,6 +146,21 @@ def test_auto_spaces_sit_in_their_rooms():
     assert report.ok()
 
 
+def test_a_configured_room_with_no_devices_still_builds():
+    site = {
+        "plans": {"room_pattern": r"^([A-Z]\d{4})"},
+        "spaces": [{"id": "empty", "name": "Empty", "kind": "lab", "room": "A1100",
+                    "match": {"group": "Nothing Here"}},
+                   {"id": "lab", "name": "Lab", "kind": "lab", "room": "A1100",
+                    "match": {"group": "Open Mac Lab"}}],
+    }
+    catalog, _ = build(site, provider().devices(), "snipeit", plan_index=PLANS)
+    jsonschema.validate(catalog, json.loads((CONTRACT / "catalog.schema.json").read_text()))
+    empty, lab = catalog["spaces"]
+    assert empty["seats"] == [] and empty["box"] == [100.0, 50.0, 300.0, 250.0]
+    assert lab["seats"]
+
+
 def test_editor_positions_overlay_hand_pins(tmp_path):
     (tmp_path / "positions.json").write_text('{"LAB-MAC-04": [5, 6], "LAB-MAC-05": [7, 8]}')
     site = {"plans": {"positions": "positions.json"}, "positions": {"LAB-MAC-04": [1, 2], "LAB-MAC-01": [3, 4]}}

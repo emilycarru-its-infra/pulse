@@ -75,6 +75,8 @@ class Plans:
 
 def grid(n: int, box: list[float] | None, label: list[float]) -> tuple[list[tuple[float, float]], float]:
     """Seat centres for n seats filling a room box, and the seat size, in plan pixels."""
+    if not n:  # A configured room keeps its outline while it holds nothing.
+        return [], SEAT
     if not box:
         cols = max(1, math.ceil(math.sqrt(n * 1.5)))
         rows = math.ceil(n / cols)
