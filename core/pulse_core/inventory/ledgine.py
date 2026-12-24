@@ -94,7 +94,9 @@ class LedgineProvider:
                 location=row.get("location") or "",
                 group=(row.get("fleet") or "").strip(),
                 catalog=(row.get("catalog") or "").strip(),
-                deployed=row.get("status_stage") == "in_use",
+                # Checking a device out leaves its status as it was, so a device on a stock
+                # status is in service while it is out, as Snipe-IT reports it.
+                deployed=bool(row.get("checked_out")) or row.get("status_stage") == "in_use",
                 name=(row.get("name") or "").strip(),
                 device_ids=tuple(
                     v.lower() for v in (references.get(s) for s in self.device_id_sources) if v
