@@ -77,6 +77,18 @@ def test_a_checked_out_device_is_deployed_whatever_its_status():
     assert got == {"LAB-MAC-01": True, "LAB-MAC-02": False, "LAB-MAC-03": True}
 
 
+def test_the_status_group_decides_what_has_left_service():
+    rows = [
+        row(1, status_group="Storage", status_stage="in_stock", checked_out=True),
+        row(2, status_group="Archived", status_stage="lost", checked_out=True),
+        row(3, status_group="Processing", status_stage="disposed", checked_out=True),
+        row(4, status_group="Missing", status_stage="lost", checked_out=True),
+        row(5, status_group="Active", status_stage="in_stock", checked_out=True),
+        row(6, status_group=None, status_stage="disposed", checked_out=True),
+    ]
+    assert {d.hostname for d in provider(rows).devices()} == {"LAB-MAC-03", "LAB-MAC-04", "LAB-MAC-05"}
+
+
 def test_the_snipeit_field_options_are_accepted_and_ignored():
     p = provider([row(1)], hostname_field="Hostname", platform_field="Platform",
                  group_field="Fleet", catalog_field="Catalog", device_id_fields=["Entra ID"])

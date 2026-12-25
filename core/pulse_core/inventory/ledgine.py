@@ -18,7 +18,11 @@ from typing import Callable, Iterable
 from .base import Device
 from .snipeit import PLATFORMS
 
-# Ledgine stages that mean a device has left service; Snipe-IT's default list leaves these out too.
+# Status groups and stages that mean a device has left service; Snipe-IT's default list leaves
+# these out too. The group decides, because an imported status takes its stage from its own words:
+# Storage lands in stock and Stolen is lost, though both are archived. Without a group the stage does.
+RETIRED_GROUPS = frozenset({"Archived", "Storage"})
+SERVICE_GROUPS = frozenset({"Active", "New", "Processing", "Damaged", "Missing"})
 RETIRED_STAGES = frozenset({"retired", "disposed"})
 
 # The Snipe-IT custom-field labels a site config may still name, as Ledgine reference sources.
@@ -28,6 +32,15 @@ SOURCE_OF_LABEL = {
     "object id": "entra_object",
     "micro id": "micromdm",
 }
+
+
+def out_of_service(row: dict) -> bool:
+    """Whether a feed row has left service."""
+    group = row.get("status_group")
+    if group in SERVICE_GROUPS:
+        return False
+    return group in RETIRED_GROUPS or row.get("status_stage") in RETIRED_STAGES
+
 
 Fetch = Callable[[str, dict], "tuple[list, int | None]"]
 
@@ -82,7 +95,7 @@ class LedgineProvider:
     def devices(self) -> Iterable[Device]:
         for row in self._rows():
             hostname = (row.get("hostname") or "").strip()
-            if not hostname or row.get("status_stage") in RETIRED_STAGES:
+            if not hostname or out_of_service(row):
                 continue
             references = row.get("references") or {}
             yield Device(
